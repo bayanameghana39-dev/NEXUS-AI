@@ -1,0 +1,1711 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NEXUS AI | Intelligent Traffic Monitoring</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.css">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+
+<style>
+:root {
+    --bg-page: #181622;
+    --bg-sidebar: #14121c;
+    --bg-surface: #25202f;
+    --bg-surface-alt: #1c1a27;
+    --bg-subtle: #191724;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(233, 106, 149, 0.36);
+    --text-primary: #f5f3f7;
+    --text-secondary: #cbc5d6;
+    --text-muted: #8b849e;
+    --primary: #e96a95;
+    --primary-hover: #7f8bf8;
+    --primary-soft: rgba(233, 106, 149, 0.16);
+    --accent: #a975f5;
+    --periwinkle: #7f8bf8;
+    --success: #34d399;
+    --success-soft: rgba(52, 211, 153, 0.16);
+    --warning: #fbbf24;
+    --warning-soft: rgba(251, 191, 36, 0.16);
+    --danger: #f87171;
+    --danger-soft: rgba(248, 113, 113, 0.16);
+    --shadow-sm: 0 6px 18px rgba(8, 6, 14, 0.45);
+    --shadow-md: 0 12px 28px rgba(8, 6, 14, 0.58), 0 0 24px rgba(233, 106, 149, 0.12);
+    --shadow-lg: 0 18px 40px rgba(8, 6, 14, 0.68), 0 0 34px rgba(169, 117, 245, 0.16);
+    --radius-md: 12px;
+    --radius-lg: 16px;
+}
+
+*, *::before, *::after {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background:
+        radial-gradient(circle at 86% 6%, rgba(233, 106, 149, 0.14), transparent 440px),
+        radial-gradient(circle at 26% 24%, rgba(127, 139, 248, 0.11), transparent 420px),
+        var(--bg-page);
+    background-attachment: fixed;
+    color: var(--text-primary);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+}
+
+/* Full-Height Left Sidebar + Main Shell */
+.app-shell {
+    display: flex;
+    min-height: 100vh;
+}
+
+.sidebar {
+    width: 272px;
+    flex-shrink: 0;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 22px 16px;
+    background: linear-gradient(180deg, #14121c 0%, #171422 58%, #13111b 100%);
+    border-right: 1px solid rgba(255, 255, 255, 0.06);
+    box-shadow: 6px 0 28px rgba(8, 6, 14, 0.55);
+    z-index: 100;
+}
+
+.sidebar-top {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 6px;
+}
+
+.brand-logo {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #7f8bf8 0%, #a975f5 52%, #e96a95 100%);
+    display: grid;
+    place-items: center;
+    font-size: 20px;
+    flex-shrink: 0;
+    box-shadow: 0 4px 16px rgba(169, 117, 245, 0.38);
+}
+
+.brand h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: #ffffff;
+}
+
+.brand-sub {
+    display: block;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-muted);
+}
+
+.tabs-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.tabs-label {
+    padding: 4px 12px 6px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #6f6982;
+}
+
+.tab-btn {
+    width: 100%;
+    justify-content: flex-start;
+    text-align: left;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 11px;
+    color: var(--text-muted);
+    box-shadow: none;
+    padding: 12px 14px;
+    font-size: 14px;
+    font-weight: 600;
+    transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.tab-btn:hover {
+    filter: none;
+    transform: none;
+    background: rgba(233, 106, 149, 0.1);
+    border-color: rgba(233, 106, 149, 0.22);
+    color: var(--text-primary);
+    box-shadow: none;
+}
+
+.tab-btn.active {
+    background: linear-gradient(90deg, rgba(233, 106, 149, 0.22) 0%, rgba(169, 117, 245, 0.14) 65%, rgba(127, 139, 248, 0.08) 100%);
+    border-color: rgba(233, 106, 149, 0.38);
+    color: #ffffff;
+    box-shadow: inset 3px 0 0 #e96a95, 0 6px 18px rgba(10, 8, 18, 0.35);
+}
+
+.sidebar-footer {
+    margin-top: 24px;
+    padding-top: 16px;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    font-size: 12px;
+    font-weight: 600;
+    background: rgba(37, 32, 47, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: #e9e4f0;
+    white-space: nowrap;
+}
+
+.status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #8b849e;
+    flex-shrink: 0;
+}
+
+.status-pill.online .status-dot {
+    background: #22c55e;
+    box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25);
+}
+
+.status-pill.offline .status-dot {
+    background: #ef4444;
+    box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.25);
+}
+
+.sidebar-note {
+    font-size: 11px;
+    color: #6f6982;
+    padding: 0 4px;
+}
+
+/* Main Content Area */
+.main-area {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.container {
+    width: 100%;
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 26px 28px 40px;
+    flex: 1 0 auto;
+}
+
+/* Hero Heading */
+.nexus-dashboard-heading {
+    background: linear-gradient(135deg, #211d2d 0%, #2c2135 55%, #3d243b 100%);
+    border: 1px solid rgba(233, 106, 149, 0.26);
+    color: #ffffff;
+    padding: 24px 28px;
+    border-radius: var(--radius-lg);
+    margin-bottom: 22px;
+    box-shadow: var(--shadow-lg);
+    position: relative;
+    overflow: hidden;
+}
+
+.nexus-dashboard-heading::after {
+    content: "";
+    position: absolute;
+    right: -60px;
+    top: -60px;
+    width: 240px;
+    height: 240px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(233, 106, 149, 0.28), rgba(127, 139, 248, 0.14), transparent 70%);
+    pointer-events: none;
+}
+
+.dashboard-label {
+    display: inline-block;
+    color: #f3a4c0;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    margin: 0 0 8px;
+}
+
+.nexus-dashboard-heading h2 {
+    color: #ffffff;
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin: 0 0 6px;
+}
+
+.nexus-dashboard-heading p:last-child {
+    color: #d4cedf;
+    font-size: 14px;
+    margin: 0;
+}
+
+/* Metrics Grid */
+.nexus-metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+    margin-bottom: 22px;
+}
+
+.nexus-metric-card {
+    background: linear-gradient(145deg, rgba(46, 36, 52, 0.72) 0%, rgba(28, 26, 39, 0.96) 100%);
+    padding: 18px 20px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    display: flex;
+    flex-direction: column;
+}
+
+.nexus-metric-card[data-clickable="true"] {
+    cursor: pointer;
+}
+
+.nexus-metric-card:hover {
+    transform: translateY(-3px);
+    box-shadow: var(--shadow-md);
+    border-color: var(--border-strong);
+}
+
+.metric-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+}
+
+.metric-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    font-size: 20px;
+    background: rgba(233, 106, 149, 0.18);
+    border: 1px solid rgba(233, 106, 149, 0.3);
+}
+
+.nexus-metric-card:nth-child(2) .metric-icon {
+    background: rgba(127, 139, 248, 0.18);
+    border-color: rgba(127, 139, 248, 0.3);
+}
+
+.nexus-metric-card:nth-child(3) .metric-icon {
+    background: rgba(169, 117, 245, 0.18);
+    border-color: rgba(169, 117, 245, 0.3);
+}
+
+.nexus-metric-card:nth-child(4) .metric-icon {
+    background: rgba(217, 107, 168, 0.18);
+    border-color: rgba(217, 107, 168, 0.3);
+}
+
+.nexus-metric-card p {
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 600;
+    margin: 0 0 4px;
+}
+
+.nexus-metric-card h2 {
+    color: var(--text-primary);
+    font-size: 28px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    margin: 0 0 4px;
+}
+
+.nexus-metric-card span {
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.metric-quick-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.metric-quick-btn {
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: rgba(233, 106, 149, 0.14);
+    border: 1px solid rgba(233, 106, 149, 0.28);
+    color: #f3a4c0;
+    box-shadow: none;
+}
+
+.metric-quick-btn:hover {
+    filter: none;
+    transform: none;
+    background: rgba(233, 106, 149, 0.26);
+    color: #ffffff;
+    box-shadow: none;
+}
+
+/* Panels & Tabs */
+.tab-content {
+    min-width: 0;
+}
+
+.tab-panel.is-hidden {
+    display: none;
+}
+
+.panel {
+    background: linear-gradient(145deg, rgba(42, 34, 48, 0.72) 0%, rgba(27, 25, 37, 0.96) 100%);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 24px;
+    margin-bottom: 24px;
+    box-shadow: var(--shadow-sm);
+}
+
+.panel-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+}
+
+.panel h3 {
+    margin: 0 0 4px;
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+}
+
+.section-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 14px;
+}
+
+/* Buttons & Inputs */
+button {
+    appearance: none;
+    border: none;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #7f8bf8 0%, #a975f5 50%, #e96a95 100%);
+    color: #ffffff;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 11px 18px;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(169, 117, 245, 0.28);
+    transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+button:hover {
+    filter: brightness(1.07);
+    box-shadow: 0 6px 18px rgba(233, 106, 149, 0.35);
+    transform: translateY(-1px);
+}
+
+button:active {
+    transform: translateY(0);
+}
+
+.search-bar {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+input[type="text"] {
+    flex: 1 1 280px;
+    min-width: 0;
+    padding: 11px 14px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    background: var(--bg-subtle);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 14px;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+input[type="text"]::placeholder {
+    color: #6f6982;
+}
+
+input[type="text"]:focus {
+    outline: none;
+    background: #1f1c2b;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(233, 106, 149, 0.18);
+}
+
+input[type="file"] {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1.5px dashed rgba(255, 255, 255, 0.14);
+    border-radius: 10px;
+    background: var(--bg-subtle);
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+input[type="file"]:hover {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+}
+
+input[type="file"]::file-selector-button {
+    margin-right: 12px;
+    padding: 7px 12px;
+    border: 1px solid rgba(233, 106, 149, 0.32);
+    border-radius: 8px;
+    background: #272233;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+input[type="file"]::file-selector-button:hover {
+    background: #332a42;
+    border-color: var(--primary);
+}
+
+/* Map */
+#trafficMap {
+    position: relative;
+    width: 100%;
+    height: 440px;
+    min-height: 440px;
+    border-radius: var(--radius-md);
+    margin-top: 16px;
+    border: 1px solid var(--border);
+    overflow: hidden;
+    background: #14121c;
+}
+
+/* Result Boxes */
+.result {
+    margin-top: 16px;
+    padding: 16px 18px;
+    border-radius: var(--radius-md);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 14px;
+}
+
+.result strong {
+    color: var(--text-primary);
+}
+
+.result h3 {
+    margin: 0 0 10px;
+    font-size: 16px;
+    color: var(--text-primary);
+}
+
+.result p {
+    margin: 6px 0;
+}
+
+.result ul {
+    margin: 8px 0 0;
+    padding-left: 18px;
+}
+
+.result li {
+    margin: 4px 0;
+}
+
+.traffic-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.traffic-badge.low {
+    background: var(--success-soft);
+    color: #6ee7b7;
+    border: 1px solid rgba(52, 211, 153, 0.3);
+}
+
+.traffic-badge.moderate {
+    background: var(--warning-soft);
+    color: #fcd34d;
+    border: 1px solid rgba(251, 191, 36, 0.3);
+}
+
+.traffic-badge.high {
+    background: var(--danger-soft);
+    color: #fca5a5;
+    border: 1px solid rgba(248, 113, 113, 0.3);
+}
+
+.traffic-badge.unknown {
+    background: rgba(148, 163, 184, 0.16);
+    color: #cbd5e1;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+/* Charts Grid & Cards */
+.charts-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+}
+
+.chart-card {
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.chart-card.chart-wide {
+    grid-column: 1 / -1;
+}
+
+.chart-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.chart-card h4 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.chart-status {
+    font-size: 12px;
+    color: #f3a4c0;
+    background: rgba(233, 106, 149, 0.14);
+    border: 1px solid rgba(233, 106, 149, 0.28);
+    border-radius: 999px;
+    padding: 2px 10px;
+}
+
+.chart-canvas-wrap {
+    position: relative;
+    height: 270px;
+    width: 100%;
+}
+
+/* Detection Cards */
+.detection-card {
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.detection-card h4 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.detection-card button {
+    align-self: flex-start;
+}
+
+#preview,
+#videoPreview {
+    display: none;
+    width: 100%;
+    max-height: 280px;
+    object-fit: cover;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: #14121c;
+}
+
+/* Footer */
+footer {
+    width: 100%;
+    max-width: 1280px;
+    margin: 0 auto 28px;
+    padding: 18px 28px 0;
+    border-top: 1px solid var(--border);
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 13px;
+}
+
+/* Responsive */
+@media (max-width: 1024px) {
+    .nexus-metrics-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .charts-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .chart-card.chart-wide {
+        grid-column: auto;
+    }
+}
+
+@media (max-width: 900px) {
+    .app-shell {
+        flex-direction: column;
+    }
+
+    .sidebar {
+        position: static;
+        width: 100%;
+        height: auto;
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+        padding: 16px;
+    }
+
+    .sidebar-top {
+        gap: 14px;
+    }
+
+    .tabs-bar {
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .tabs-label {
+        width: 100%;
+    }
+
+    .tab-btn {
+        flex: 1 1 160px;
+        width: auto;
+    }
+
+    .sidebar-footer {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        margin-top: 14px;
+        padding-top: 12px;
+    }
+
+    .container {
+        padding: 20px 16px 32px;
+    }
+}
+
+@media (max-width: 600px) {
+    .nexus-dashboard-heading {
+        padding: 20px;
+    }
+
+    .nexus-dashboard-heading h2 {
+        font-size: 22px;
+    }
+
+    .nexus-metrics-grid {
+        grid-template-columns: 1fr;
+    }
+
+    #trafficMap {
+        height: 340px;
+        min-height: 340px;
+    }
+
+    .tab-btn {
+        flex: 1 1 calc(50% - 8px);
+        font-size: 13px;
+        padding: 10px 12px;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<div class="app-shell">
+
+    <aside class="sidebar">
+        <div class="sidebar-top">
+            <div class="brand">
+                <div class="brand-logo" aria-hidden="true">🧠</div>
+                <div>
+                    <h1>NEXUS AI</h1>
+                    <span class="brand-sub">Traffic Intelligence</span>
+                </div>
+            </div>
+
+            <nav class="tabs-bar" role="tablist" aria-label="Dashboard sections">
+                <span class="tabs-label">Navigation</span>
+                <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab-target="map" onclick="switchTab('map')">
+                    📍 Live Traffic Map
+                </button>
+                <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="graphs" onclick="switchTab('graphs')">
+                    📊 Analytics &amp; Graphs
+                </button>
+                <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="prediction" onclick="switchTab('prediction')">
+                    📈 Traffic Prediction
+                </button>
+                <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="image" onclick="switchTab('image')">
+                    📷 Picture Detection
+                </button>
+                <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="video" onclick="switchTab('video')">
+                    🎥 Video Analysis
+                </button>
+                <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="all" onclick="switchTab('all')">
+                    🧭 All Tools
+                </button>
+            </nav>
+        </div>
+
+        <div class="sidebar-footer">
+            <div class="status-pill" id="backendStatus">
+                <span class="status-dot"></span>
+                <span>Connecting...</span>
+            </div>
+            <span class="sidebar-note">METR-LA • YOLOv8 • TomTom</span>
+        </div>
+    </aside>
+
+    <div class="main-area">
+        <main class="container">
+
+            <section class="nexus-dashboard-heading">
+                <div>
+                    <p class="dashboard-label">NEXUS AI • INTELLIGENT TRAFFIC SYSTEM</p>
+                    <h2>Traffic Monitoring Dashboard</h2>
+                    <p>Real-time traffic congestion insights, LSTM forecasting, analytics graphs, and YOLO vehicle analysis</p>
+                </div>
+            </section>
+
+            <section class="nexus-metrics-grid" aria-label="Key system metrics">
+                <div class="nexus-metric-card" data-clickable="true" onclick="switchTab('all')" title="View Image, Video & Map Detection">
+                    <div class="metric-top">
+                        <div class="metric-icon" aria-hidden="true">🚗</div>
+                    </div>
+                    <p>Detected Vehicles</p>
+                    <h2 id="vehicleCount">--</h2>
+                    <span id="vehicleSourceLabel">Image, video &amp; map</span>
+                    <div class="metric-quick-links">
+                        <button type="button" class="metric-quick-btn" onclick="event.stopPropagation(); switchTab('image')">Image</button>
+                        <button type="button" class="metric-quick-btn" onclick="event.stopPropagation(); switchTab('video')">Video</button>
+                        <button type="button" class="metric-quick-btn" onclick="event.stopPropagation(); switchTab('map')">Map</button>
+                    </div>
+                </div>
+
+                <div class="nexus-metric-card">
+                    <div class="metric-top">
+                        <div class="metric-icon" aria-hidden="true">📡</div>
+                    </div>
+                    <p>Traffic Sensors</p>
+                    <h2 id="sensorCount">207</h2>
+                    <span id="liveTrafficSummary">Available METR-LA sensors</span>
+                </div>
+
+                <div class="nexus-metric-card">
+                    <div class="metric-top">
+                        <div class="metric-icon" aria-hidden="true">📈</div>
+                    </div>
+                    <p>Prediction Steps</p>
+                    <h2 id="predictionSteps">3</h2>
+                    <span>Future forecast horizon</span>
+                </div>
+
+                <div class="nexus-metric-card">
+                    <div class="metric-top">
+                        <div class="metric-icon" aria-hidden="true">🤖</div>
+                    </div>
+                    <p>AI Models</p>
+                    <h2 id="modelCount">--</h2>
+                    <span>Models available</span>
+                </div>
+            </section>
+
+            <div class="tab-content">
+
+                <!-- Location-Based Traffic Congestion -->
+                <section class="panel tab-panel" data-tab="map">
+                    <div class="panel-header">
+                        <div>
+                            <h3>📍 Location-Based Traffic Congestion</h3>
+                            <p class="section-subtitle">Search any Indian city or area to inspect live TomTom road speed and congestion.</p>
+                        </div>
+                    </div>
+
+                    <div class="search-bar">
+                        <input
+                            type="text"
+                            id="locationSearch"
+                            placeholder="Enter any Indian city or area (e.g., Bengaluru, Hyderabad, Delhi)"
+                        >
+                        <button type="button" onclick="searchLocation()">Search Location</button>
+                    </div>
+
+                    <div id="trafficMap"></div>
+
+                    <div class="result" id="locationResult">
+                        Search for a location to check live traffic.
+                    </div>
+                </section>
+
+                <!-- Analytics & Graphs -->
+                <section class="panel tab-panel is-hidden" data-tab="graphs">
+                    <div class="panel-header">
+                        <div>
+                            <h3>📊 Traffic Analytics &amp; Graphs</h3>
+                            <p class="section-subtitle">Live visualizations populated automatically from LSTM forecasts, city traffic searches, and YOLO detections.</p>
+                        </div>
+                        <button type="button" onclick="predictTraffic()">Refresh Forecast Graph</button>
+                    </div>
+
+                    <div class="charts-grid">
+                        <div class="chart-card chart-wide">
+                            <div class="chart-card-header">
+                                <h4>📈 LSTM Traffic Speed Forecast</h4>
+                                <span class="chart-status" id="forecastChartStatus">Run Traffic Prediction to populate</span>
+                            </div>
+                            <div class="chart-canvas-wrap">
+                                <canvas id="forecastChart"></canvas>
+                            </div>
+                        </div>
+
+                        <div class="chart-card">
+                            <div class="chart-card-header">
+                                <h4>🚦 City Speed vs Free-Flow Speed (km/h)</h4>
+                                <span class="chart-status" id="speedChartStatus">Search a city to populate</span>
+                            </div>
+                            <div class="chart-canvas-wrap">
+                                <canvas id="speedComparisonChart"></canvas>
+                            </div>
+                        </div>
+
+                        <div class="chart-card">
+                            <div class="chart-card-header">
+                                <h4>🚗 Detected Vehicle Distribution</h4>
+                                <span class="chart-status" id="vehicleChartStatus">Run image or video detection</span>
+                            </div>
+                            <div class="chart-canvas-wrap">
+                                <canvas id="vehicleDistributionChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Traffic Prediction -->
+                <section class="panel tab-panel is-hidden" data-tab="prediction">
+                    <div class="panel-header">
+                        <div>
+                            <h3>📈 Traffic Prediction</h3>
+                            <p class="section-subtitle">Generate multi-step traffic speed forecasts using the trained LSTM model.</p>
+                        </div>
+                        <button type="button" onclick="predictTraffic()">Run Traffic Prediction</button>
+                    </div>
+
+                    <div class="result" id="predictionResult">
+                        Prediction results will appear here.
+                    </div>
+                </section>
+
+                <!-- Picture Detection -->
+                <section class="panel tab-panel is-hidden" data-tab="image">
+                    <div class="panel-header">
+                        <div>
+                            <h3>📷 Picture Detection</h3>
+                            <p class="section-subtitle">Upload a traffic image to detect and count vehicles using YOLO.</p>
+                        </div>
+                    </div>
+
+                    <div class="detection-card">
+                        <input type="file" id="imageInput" accept="image/*">
+
+                        <img
+                            id="preview"
+                            alt="Selected traffic image"
+                        >
+
+                        <button type="button" onclick="detectVehicles()">Detect Vehicles</button>
+
+                        <div id="detectionResult" class="result">
+                            Picture detection results will appear here.
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Video Analysis -->
+                <section class="panel tab-panel is-hidden" data-tab="video">
+                    <div class="panel-header">
+                        <div>
+                            <h3>🎥 Video Analysis</h3>
+                            <p class="section-subtitle">Upload a traffic video to analyze frames and vehicle counts using YOLO.</p>
+                        </div>
+                    </div>
+
+                    <div class="detection-card">
+                        <input type="file" id="videoInput" accept="video/*">
+
+                        <video
+                            id="videoPreview"
+                            controls
+                        ></video>
+
+                        <button type="button" onclick="analyzeVideo()">Analyze Video</button>
+
+                        <div id="videoResult" class="result">
+                            Video analysis results will appear here.
+                        </div>
+                    </div>
+                </section>
+
+            </div>
+
+        </main>
+
+        <footer>
+            NEXUS AI • Intelligent Traffic Monitoring System
+        </footer>
+    </div>
+
+</div>
+
+<script>
+const API = "http://127.0.0.1:5000";
+
+let trafficMap = null;
+let locationMarker = null;
+let forecastChart = null;
+let speedComparisonChart = null;
+let vehicleDistributionChart = null;
+const citySpeedHistory = [];
+
+function switchTab(tabName) {
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+        const isActive = btn.dataset.tabTarget === tabName;
+        btn.classList.toggle("active", isActive);
+        btn.setAttribute("aria-selected", String(isActive));
+    });
+
+    document.querySelectorAll(".tab-panel").forEach(panel => {
+        const show = tabName === "all" || panel.dataset.tab === tabName;
+        panel.classList.toggle("is-hidden", !show);
+    });
+
+    if ((tabName === "map" || tabName === "all") && trafficMap) {
+        requestAnimationFrame(() => trafficMap.resize());
+    }
+
+    if (tabName === "graphs" || tabName === "all") {
+        requestAnimationFrame(() => {
+            if (forecastChart) forecastChart.resize();
+            if (speedComparisonChart) speedComparisonChart.resize();
+            if (vehicleDistributionChart) vehicleDistributionChart.resize();
+        });
+    }
+}
+
+async function parseJsonSafe(response) {
+    const text = await response.text();
+    try {
+        return JSON.parse(text);
+    } catch {
+        throw new Error(text || `Server returned HTTP ${response.status}`);
+    }
+}
+
+// Initialize Chart.js graphs with charcoal-plum, rose-pink & periwinkle styling
+function initializeCharts() {
+    if (typeof Chart === "undefined") return;
+
+    Chart.defaults.color = "#8b849e";
+    Chart.defaults.font.family = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+
+    const gridColor = "rgba(255, 255, 255, 0.06)";
+
+    const forecastCanvas = document.getElementById("forecastChart");
+    if (forecastCanvas) {
+        const ctx = forecastCanvas.getContext("2d");
+        const areaGradient = ctx.createLinearGradient(0, 0, 0, 260);
+        areaGradient.addColorStop(0, "rgba(233, 106, 149, 0.45)");
+        areaGradient.addColorStop(1, "rgba(233, 106, 149, 0.02)");
+
+        forecastChart = new Chart(forecastCanvas, {
+            type: "line",
+            data: {
+                labels: ["Step 1", "Step 2", "Step 3"],
+                datasets: [{
+                    label: "Predicted Average Speed",
+                    data: [0, 0, 0],
+                    borderColor: "#e96a95",
+                    backgroundColor: areaGradient,
+                    borderWidth: 3,
+                    pointBackgroundColor: "#f3a4c0",
+                    pointBorderColor: "#14121c",
+                    pointRadius: 5,
+                    fill: true,
+                    tension: 0.4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { labels: { color: "#cbc5d6" } }
+                },
+                scales: {
+                    x: { grid: { color: gridColor } },
+                    y: { beginAtZero: true, grid: { color: gridColor } }
+                }
+            }
+        });
+    }
+
+    const speedCanvas = document.getElementById("speedComparisonChart");
+    if (speedCanvas) {
+        speedComparisonChart = new Chart(speedCanvas, {
+            type: "bar",
+            data: {
+                labels: ["No city searched"],
+                datasets: [
+                    {
+                        label: "Current Speed (km/h)",
+                        data: [0],
+                        backgroundColor: "rgba(233, 106, 149, 0.85)",
+                        borderRadius: 6
+                    },
+                    {
+                        label: "Free-Flow Speed (km/h)",
+                        data: [0],
+                        backgroundColor: "rgba(127, 139, 248, 0.78)",
+                        borderRadius: 6
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { labels: { color: "#cbc5d6" } }
+                },
+                scales: {
+                    x: { grid: { color: gridColor } },
+                    y: { beginAtZero: true, grid: { color: gridColor } }
+                }
+            }
+        });
+    }
+
+    const vehicleCanvas = document.getElementById("vehicleDistributionChart");
+    if (vehicleCanvas) {
+        vehicleDistributionChart = new Chart(vehicleCanvas, {
+            type: "doughnut",
+            data: {
+                labels: ["No detections yet"],
+                datasets: [{
+                    data: [1],
+                    backgroundColor: ["rgba(169, 117, 245, 0.25)"],
+                    borderColor: "#191724",
+                    borderWidth: 2
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: "bottom",
+                        labels: { color: "#cbc5d6", padding: 14 }
+                    }
+                }
+            }
+        });
+    }
+}
+
+function updateForecastChart(predictions, intervalMinutes) {
+    if (!forecastChart || !Array.isArray(predictions)) return;
+
+    const labels = predictions.map((_, idx) =>
+        intervalMinutes ? `Step ${idx + 1} (+${(idx + 1) * intervalMinutes}m)` : `Step ${idx + 1}`
+    );
+    const averages = predictions.map(row =>
+        Number((row.reduce((sum, val) => sum + val, 0) / row.length).toFixed(2))
+    );
+
+    forecastChart.data.labels = labels;
+    forecastChart.data.datasets[0].data = averages;
+    forecastChart.update();
+
+    const status = document.getElementById("forecastChartStatus");
+    if (status) status.textContent = "Updated from LSTM model";
+}
+
+function updateSpeedChart(cityLabel, currentSpeed, freeFlowSpeed) {
+    if (!speedComparisonChart) return;
+
+    const shortLabel = cityLabel.split(",")[0].trim() || cityLabel;
+    const existingIndex = citySpeedHistory.findIndex(item => item.label === shortLabel);
+    const entry = {
+        label: shortLabel,
+        current: Number(currentSpeed) || 0,
+        freeFlow: Number(freeFlowSpeed) || 0
+    };
+
+    if (existingIndex >= 0) {
+        citySpeedHistory[existingIndex] = entry;
+    } else {
+        citySpeedHistory.push(entry);
+        if (citySpeedHistory.length > 5) {
+            citySpeedHistory.shift();
+        }
+    }
+
+    speedComparisonChart.data.labels = citySpeedHistory.map(item => item.label);
+    speedComparisonChart.data.datasets[0].data = citySpeedHistory.map(item => item.current);
+    speedComparisonChart.data.datasets[1].data = citySpeedHistory.map(item => item.freeFlow);
+    speedComparisonChart.update();
+
+    const status = document.getElementById("speedChartStatus");
+    if (status) status.textContent = `Latest: ${shortLabel}`;
+}
+
+function updateVehicleChart(countsMap, sourceLabel) {
+    if (!vehicleDistributionChart) return;
+
+    const entries = Object.entries(countsMap || {});
+    const palette = ["#e96a95", "#7f8bf8", "#a975f5", "#f3a4c0", "#9aa5ff", "#c084fc"];
+
+    if (!entries.length) {
+        vehicleDistributionChart.data.labels = ["No vehicles detected"];
+        vehicleDistributionChart.data.datasets[0].data = [1];
+        vehicleDistributionChart.data.datasets[0].backgroundColor = ["rgba(169, 117, 245, 0.25)"];
+    } else {
+        vehicleDistributionChart.data.labels = entries.map(([name]) => name);
+        vehicleDistributionChart.data.datasets[0].data = entries.map(([, count]) => count);
+        vehicleDistributionChart.data.datasets[0].backgroundColor = entries.map(
+            (_, idx) => palette[idx % palette.length]
+        );
+    }
+
+    vehicleDistributionChart.update();
+
+    const status = document.getElementById("vehicleChartStatus");
+    if (status) status.textContent = sourceLabel;
+}
+
+// Initialize TomTom map with traffic overlay
+function initializeTrafficMap() {
+    const mapContainer = document.getElementById("trafficMap");
+
+    if (!mapContainer || trafficMap || typeof maplibregl === "undefined") return;
+
+    trafficMap = new maplibregl.Map({
+        container: "trafficMap",
+        style: {
+            version: 8,
+            sources: {
+                tomtomBase: {
+                    type: "raster",
+                    tiles: [
+                        `${API}/api/map/tiles/{z}/{x}/{y}.png`
+                    ],
+                    scheme: "xyz",
+                    tileSize: 256,
+                    minzoom: 0,
+                    maxzoom: 22,
+                    attribution: "© TomTom"
+                },
+                tomtomTraffic: {
+                    type: "raster",
+                    tiles: [
+                        `${API}/api/map/traffic-tiles/{z}/{x}/{y}.png`
+                    ],
+                    scheme: "xyz",
+                    tileSize: 256,
+                    minzoom: 0,
+                    maxzoom: 22,
+                    attribution: "© TomTom"
+                }
+            },
+            layers: [
+                {
+                    id: "tomtom-base-layer",
+                    type: "raster",
+                    source: "tomtomBase",
+                    minzoom: 0,
+                    maxzoom: 22
+                },
+                {
+                    id: "tomtom-traffic-layer",
+                    type: "raster",
+                    source: "tomtomTraffic",
+                    minzoom: 0,
+                    maxzoom: 22,
+                    paint: {
+                        "raster-opacity": 0.85
+                    }
+                }
+            ]
+        },
+        center: [78.4867, 17.3850],
+        zoom: 11
+    });
+
+    trafficMap.addControl(
+        new maplibregl.NavigationControl(),
+        "top-right"
+    );
+
+    trafficMap.on("load", function () {
+        trafficMap.resize();
+        console.log("NEXUS AI TomTom map loaded.");
+    });
+
+    trafficMap.on("error", function (event) {
+        console.error("Map error:", event.error || event);
+    });
+
+    trafficMap.getCanvas().addEventListener("webglcontextlost", function (event) {
+        event.preventDefault();
+        console.error("Map WebGL context lost.");
+    });
+}
+
+// Check backend connection
+async function checkBackend() {
+    const statusEl = document.getElementById("backendStatus");
+
+    try {
+        const response = await fetch(`${API}/`);
+        if (!response.ok) {
+            throw new Error("Backend unavailable");
+        }
+        if (statusEl) {
+            statusEl.className = "status-pill online";
+            statusEl.innerHTML = `<span class="status-dot"></span><span>Backend Online</span>`;
+        }
+    } catch (error) {
+        console.error("Backend connection failed:", error);
+        if (statusEl) {
+            statusEl.className = "status-pill offline";
+            statusEl.innerHTML = `<span class="status-dot"></span><span>Backend Offline</span>`;
+        }
+    }
+}
+
+// Check available AI models
+async function checkModels() {
+    const count = document.getElementById("modelCount");
+
+    try {
+        const response = await fetch(`${API}/api/models/status`);
+        if (!response.ok) throw new Error("Model status unavailable");
+
+        const result = await response.json();
+        const models = result.data || result;
+
+        const available = ["YOLO", "LSTM", "Scaler"]
+            .filter(name => models[name] === "Available").length;
+
+        count.textContent = `${available}/3`;
+    } catch (error) {
+        count.textContent = "Error";
+    }
+}
+
+// Image preview
+const imageInput = document.getElementById("imageInput");
+
+if (imageInput) {
+    imageInput.addEventListener("change", function() {
+        const file = this.files[0];
+        const preview = document.getElementById("preview");
+
+        if (preview && file) {
+            preview.src = URL.createObjectURL(file);
+            preview.style.display = "block";
+        } else if (preview) {
+            preview.style.display = "none";
+        }
+    });
+}
+
+// YOLO vehicle detection
+async function detectVehicles() {
+    const input = document.getElementById("imageInput");
+    const output = document.getElementById("detectionResult");
+
+    if (!input || !input.files || !input.files.length) {
+        output.textContent = "Please select an image first.";
+        return;
+    }
+
+    const formData = new FormData();
+    formData.append("image", input.files[0]);
+
+    output.textContent = "Detecting vehicles...";
+
+    try {
+        const response = await fetch(`${API}/api/vehicle/detect`, {
+            method: "POST",
+            body: formData
+        });
+
+        const result = await parseJsonSafe(response);
+        if (!response.ok) throw new Error(result.message || "Detection failed");
+
+        const data = result.data || {};
+        const total = Number(data.total_vehicles ?? 0);
+        const detections = Array.isArray(data.detections) ? data.detections : [];
+
+        document.getElementById("vehicleCount").textContent = total;
+        const sourceLabel = document.getElementById("vehicleSourceLabel");
+        if (sourceLabel) sourceLabel.textContent = `From image (${total} detected)`;
+
+        const countsByType = {};
+        detections.forEach(item => {
+            const label = item.vehicle || "Vehicle";
+            countsByType[label] = (countsByType[label] || 0) + 1;
+        });
+
+        let html = `<strong>Total vehicles: ${total}</strong>`;
+
+        if (detections.length) {
+            html += "<ul>";
+            detections.forEach(item => {
+                const label = item.vehicle || "Vehicle";
+                html += `<li>${escapeHTML(label)} — ${(Number(item.confidence || 0) * 100).toFixed(1)}%</li>`;
+            });
+            html += "</ul>";
+        } else {
+            html += "<p>No vehicles detected.</p>";
+        }
+
+        output.innerHTML = html;
+        updateVehicleChart(countsByType, "From latest image");
+    } catch (error) {
+        output.textContent = "Detection failed: " + error.message;
+    }
+}
+
+// Preview the selected video
+const videoInput = document.getElementById("videoInput");
+
+if (videoInput) {
+    videoInput.addEventListener("change", function () {
+        const file = this.files[0];
+        const preview = document.getElementById("videoPreview");
+
+        if (file && preview) {
+            preview.src = URL.createObjectURL(file);
+            preview.style.display = "block";
+        } else if (preview) {
+            preview.style.display = "none";
+            preview.removeAttribute("src");
+        }
+    });
+}
+
+// Analyze uploaded video
+async function analyzeVideo() {
+    const input = document.getElementById("videoInput");
+    const output = document.getElementById("videoResult");
+
+    if (!input || !input.files || !input.files.length) {
+        output.textContent = "Please select a video first.";
+        return;
+    }
+
+    const formData = new FormData();
+    formData.append("video", input.files[0]);
+
+    output.textContent = "Analyzing video. Please wait...";
+
+    try {
+        const response = await fetch(
+            `${API}/api/vehicle/analyze-video`,
+            {
+                method: "POST",
+                body: formData
+            }
+        );
+
+        const result = await parseJsonSafe(response);
+
+        if (!response.ok) {
+            throw new Error(result.message || "Video analysis failed.");
+        }
+
+        const data = result.data || {};
+        const total = Number(data.total_vehicles ?? 0);
+        const vehicleCounts = data.vehicle_counts || {};
+
+        document.getElementById("vehicleCount").textContent = total;
+        const sourceLabel = document.getElementById("vehicleSourceLabel");
+        if (sourceLabel) sourceLabel.textContent = `From video (${data.frames_analyzed ?? 0} frames)`;
+
+        let html = `
+            <strong>Video analysis completed</strong>
+            <p>Frames analyzed: ${data.frames_analyzed ?? 0}</p>
+            <p>Total vehicle detections: ${total}</p>
+        `;
+
+        html += "<strong>Vehicle counts:</strong>";
+
+        if (Object.keys(vehicleCounts).length > 0) {
+            html += "<ul>";
+
+            for (const [vehicle, count] of Object.entries(vehicleCounts)) {
+                html += `<li>${escapeHTML(vehicle)}: ${count}</li>`;
+            }
+
+            html += "</ul>";
+        } else {
+            html += "<p>No vehicles detected.</p>";
+        }
+
+        output.innerHTML = html;
+        updateVehicleChart(vehicleCounts, "From latest video");
+
+    } catch (error) {
+        output.textContent = "Video analysis failed: " + error.message;
+    }
+}
+
+// LSTM traffic prediction
+async function predictTraffic() {
+    const output = document.getElementById("predictionResult");
+    output.textContent = "Generating traffic predictions...";
+
+    try {
+        const response = await fetch(`${API}/api/traffic/predict`);
+        const result = await parseJsonSafe(response);
+
+        if (!response.ok) throw new Error(result.message || "Prediction failed");
+
+        const data = result.data;
+
+        document.getElementById("sensorCount").textContent =
+            data.sensor_count;
+
+        document.getElementById("predictionSteps").textContent =
+            data.prediction_steps;
+
+        let html = `<strong>Prediction completed</strong>
+            <p>Sensors: ${data.sensor_count}</p>
+            <p>Future steps: ${data.prediction_steps}</p>
+            <p>Interval: ${data.interval_minutes} minutes</p>`;
+
+        data.predictions.forEach((row, index) => {
+            const average = row.reduce((sum, value) => sum + value, 0) / row.length;
+            html += `<p>Step ${index + 1} average: ${average.toFixed(2)}</p>`;
+        });
+
+        output.innerHTML = html;
+        updateForecastChart(data.predictions, data.interval_minutes);
+    } catch (error) {
+        output.textContent = "Prediction failed: " + error.message;
+    }
+}
+
+// Search location and retrieve live traffic
+async function searchLocation() {
+    const location = document.getElementById("locationSearch").value.trim();
+    const output = document.getElementById("locationResult");
+
+    if (!location) {
+        output.textContent = "Please enter a city or area.";
+        return;
+    }
+
+    output.textContent = "Searching for location...";
+
+    try {
+        let searchName = location;
+        const lower = location.toLowerCase();
+
+        if (["bangulur", "banglore", "bangalore"].includes(lower)) {
+            searchName = "Bengaluru";
+        }
+
+        const geoURL = new URL(
+            "https://nominatim.openstreetmap.org/search"
+        );
+
+        geoURL.search = new URLSearchParams({
+            q: searchName + ", India",
+            format: "jsonv2",
+            limit: "1"
+        });
+
+        const geoResponse = await fetch(geoURL);
+
+        if (!geoResponse.ok) {
+            throw new Error("Location search is unavailable.");
+        }
+
+        const places = await geoResponse.json();
+
+        if (!places.length) {
+            throw new Error("Location not found. Try another city name.");
+        }
+
+        const lat = Number(places[0].lat);
+        const lon = Number(places[0].lon);
+
+        if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+            throw new Error("Invalid coordinates returned for location.");
+        }
+
+        if (!trafficMap) {
+            throw new Error("Map is not initialized.");
+        }
+
+        trafficMap.jumpTo({
+            center: [lon, lat],
+            zoom: 12
+        });
+        trafficMap.resize();
+
+        if (locationMarker) {
+            locationMarker.remove();
+        }
+
+        locationMarker = new maplibregl.Marker()
+            .setLngLat([lon, lat])
+            .addTo(trafficMap);
+
+        const trafficResponse = await fetch(
+            `${API}/api/traffic/live?lat=${lat}&lon=${lon}`
+        );
+
+        const traffic = await parseJsonSafe(trafficResponse);
+
+        if (!trafficResponse.ok) {
+            throw new Error(traffic.message || "Traffic data unavailable.");
+        }
+
+        const level = String(traffic.traffic_level || "Unknown").toLowerCase();
+        const badgeClass = ["low", "moderate", "high"].includes(level) ? level : "unknown";
+
+        output.innerHTML = `
+            <h3>Live Traffic Information</h3>
+            <p><strong>Location:</strong> ${escapeHTML(places[0].display_name)}</p>
+            <p><strong>Traffic Level:</strong> <span class="traffic-badge ${badgeClass}">${escapeHTML(traffic.traffic_level)}</span></p>
+            <p><strong>Current Speed:</strong> ${traffic.current_speed_kmph} km/h</p>
+            <p><strong>Free-flow Speed:</strong> ${traffic.free_flow_speed_kmph} km/h</p>
+            <p><strong>Road Closed:</strong> ${traffic.road_closed ? "Yes" : "No"}</p>
+            <p><small>Traffic data provided by TomTom.</small></p>
+        `;
+
+        updateSpeedChart(places[0].display_name, traffic.current_speed_kmph, traffic.free_flow_speed_kmph);
+
+        const shortCity = places[0].display_name.split(",")[0].trim();
+        const liveSummary = document.getElementById("liveTrafficSummary");
+        if (liveSummary) {
+            liveSummary.textContent = `${shortCity}: ${traffic.traffic_level} (${traffic.current_speed_kmph} km/h)`;
+        }
+
+    } catch (error) {
+        output.textContent = "Traffic search failed: " + error.message;
+    }
+}
+
+const locationSearchInput = document.getElementById("locationSearch");
+if (locationSearchInput) {
+    locationSearchInput.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") {
+            searchLocation();
+        }
+    });
+}
+
+// Safely display dynamic text
+function escapeHTML(value) {
+    return String(value).replace(/[&<>"']/g, character => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[character]);
+}
+
+initializeCharts();
+initializeTrafficMap();
+checkBackend();
+checkModels();
+</script>
+
+</body>
+</html>
