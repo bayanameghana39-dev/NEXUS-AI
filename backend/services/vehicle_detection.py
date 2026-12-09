@@ -10,8 +10,11 @@ import time
 
 from backend.services.asset_manager import BASE_DIR, ensure_asset, get_ml_process_lock
 
-MAX_VIDEO_SAMPLED_FRAMES = 6
-MAX_VIDEO_BUDGET_SECONDS = 30.0
+MAX_VIDEO_SAMPLED_FRAMES = 5
+MAX_VIDEO_BUDGET_SECONDS = 45.0
+YOLO_IMGSZ = 640
+YOLO_CONF = 0.10
+YOLO_IOU = 0.50
 
 
 def unload_yolo_model():
@@ -51,7 +54,9 @@ def _run_image_detection_worker(image_path):
             save=False,
             verbose=False,
             device="cpu",
-            imgsz=416,
+            imgsz=YOLO_IMGSZ,
+            conf=YOLO_CONF,
+            iou=YOLO_IOU,
         )
 
     detections = []
@@ -102,7 +107,9 @@ def _run_frames_analysis_worker(frame_paths):
                 save=False,
                 verbose=False,
                 device="cpu",
-                imgsz=320,
+                imgsz=YOLO_IMGSZ,
+                conf=YOLO_CONF,
+                iou=YOLO_IOU,
             )
 
         for result in results:
@@ -162,7 +169,9 @@ def _run_video_analysis_worker(video_path):
                 save=False,
                 verbose=False,
                 device="cpu",
-                imgsz=320,
+                imgsz=YOLO_IMGSZ,
+                conf=YOLO_CONF,
+                iou=YOLO_IOU,
             )
 
         for result in results:

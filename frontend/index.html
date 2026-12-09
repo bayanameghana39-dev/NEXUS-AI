@@ -1584,7 +1584,7 @@ async function analyzeVideo() {
     const file = input.files[0];
     output.textContent = "Preparing video frames for analysis...";
 
-    const extractedFrames = await extractVideoFramesForAnalysis(file, 6);
+    const extractedFrames = await extractVideoFramesForAnalysis(file, 5);
     const formData = new FormData();
     if (extractedFrames && extractedFrames.length > 0) {
         extractedFrames.forEach((blob, idx) => {
