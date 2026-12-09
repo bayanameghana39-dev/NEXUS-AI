@@ -1082,6 +1082,15 @@ function switchTab(tabName) {
     }
 }
 
+async function fetchWithRetry(url, options, retries = 1) {
+    let response = await fetch(url, options);
+    if ([502, 503, 504].includes(response.status) && retries > 0) {
+        await new Promise(resolve => setTimeout(resolve, 2500));
+        response = await fetch(url, options);
+    }
+    return response;
+}
+
 async function parseJsonSafe(response) {
     const text = await response.text();
     try {
@@ -1432,7 +1441,7 @@ async function detectVehicles() {
     output.textContent = "Detecting vehicles...";
 
     try {
-        const response = await fetch(`${API}/api/vehicle/detect`, {
+        const response = await fetchWithRetry(`${API}/api/vehicle/detect`, {
             method: "POST",
             body: formData
         });
@@ -1597,7 +1606,7 @@ async function analyzeVideo() {
     output.textContent = "Analyzing video. Please wait...";
 
     try {
-        const response = await fetch(
+        const response = await fetchWithRetry(
             `${API}/api/vehicle/analyze-video`,
             {
                 method: "POST",
@@ -1653,7 +1662,7 @@ async function predictTraffic() {
     output.textContent = "Generating traffic predictions...";
 
     try {
-        const response = await fetch(`${API}/api/traffic/predict`);
+        const response = await fetchWithRetry(`${API}/api/traffic/predict`);
         const result = await parseJsonSafe(response);
 
         if (!response.ok) throw new Error(result.message || "Prediction failed");
@@ -1750,7 +1759,7 @@ async function searchLocation() {
             .setLngLat([lon, lat])
             .addTo(trafficMap);
 
-        const trafficResponse = await fetch(
+        const trafficResponse = await fetchWithRetry(
             `${API}/api/traffic/live?lat=${lat}&lon=${lon}`
         );
 

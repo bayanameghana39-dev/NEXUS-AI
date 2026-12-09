@@ -5,11 +5,12 @@ import gc
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 
-from backend.services.asset_manager import BASE_DIR, ensure_asset, get_ml_process_lock
+from backend.services.asset_manager import ensure_asset, run_ml_worker_task
+
+_cached_tf_artifacts = None
 
 
 def unload_prediction_artifacts():
@@ -47,21 +48,13 @@ def _read_latest_traffic_rows(dataset_path, steps=12):
     return traffic_data
 
 
-def _run_prediction_worker():
-    """Execute LSTM traffic prediction inside the current process."""
+def _load_prediction_artifacts():
+    """Load and cache LSTM model and scaler inside this TF worker process."""
+    global _cached_tf_artifacts
+    if _cached_tf_artifacts is not None:
+        return _cached_tf_artifacts
+
     import joblib
-    import numpy as np
-
-    dataset_path = ensure_asset("dataset")
-    model_path = ensure_asset("lstm_model")
-    scaler_path = ensure_asset("scaler")
-
-    latest_data = _read_latest_traffic_rows(dataset_path, steps=12)
-    scaler = joblib.load(scaler_path)
-    scaled_data = scaler.transform(latest_data)
-    model_input = np.expand_dims(scaled_data, axis=0)
-    del latest_data, scaled_data
-    gc.collect()
 
     os.environ.setdefault(
         "KERAS_HOME",
@@ -69,7 +62,25 @@ def _run_prediction_worker():
     )
     import tensorflow as tf
 
+    model_path = ensure_asset("lstm_model")
+    scaler_path = ensure_asset("scaler")
     model = tf.keras.models.load_model(model_path, compile=False)
+    scaler = joblib.load(scaler_path)
+    _cached_tf_artifacts = (model, scaler)
+    return _cached_tf_artifacts
+
+
+def _run_prediction_worker():
+    """Execute LSTM traffic prediction inside the current process."""
+    import numpy as np
+
+    dataset_path = ensure_asset("dataset")
+    model, scaler = _load_prediction_artifacts()
+
+    latest_data = _read_latest_traffic_rows(dataset_path, steps=12)
+    scaled_data = scaler.transform(latest_data)
+    model_input = np.expand_dims(scaled_data, axis=0)
+
     predictions = model.predict(model_input, verbose=0)
     predictions = predictions.reshape(-1, 207)
     predictions = scaler.inverse_transform(predictions)
@@ -83,7 +94,7 @@ def _run_prediction_worker():
 
 
 def predict_traffic():
-    """Run 3-step traffic prediction in an isolated subprocess so TensorFlow RAM is freed on return."""
+    """Run 3-step traffic prediction on the persistent swapping TensorFlow worker."""
     if os.getenv("NEXUS_INLINE_ML") == "1":
         return _run_prediction_worker()
 
@@ -91,25 +102,15 @@ def predict_traffic():
         output_path = output_file.name
 
     try:
-        with get_ml_process_lock():
-            completed = subprocess.run(
-                [
-                    sys.executable,
-                    "-m",
-                    "backend.services.traffic_prediction",
-                    "--output",
-                    output_path,
-                ],
-                cwd=str(BASE_DIR),
-                capture_output=True,
-                text=True,
-                timeout=110,
-            )
+        run_ml_worker_task(
+            "tf",
+            "backend.services.traffic_prediction",
+            {"output": output_path},
+            timeout=95,
+        )
 
         if not Path(output_path).is_file() or Path(output_path).stat().st_size == 0:
-            detail = (completed.stderr or completed.stdout or "").strip().splitlines()
-            tail = detail[-1] if detail else f"exit code {completed.returncode}"
-            raise RuntimeError(f"Traffic prediction worker failed ({tail}).")
+            raise RuntimeError("Traffic prediction worker returned empty output.")
 
         with open(output_path, "r", encoding="utf-8") as handle:
             payload = json.load(handle)
@@ -118,8 +119,6 @@ def predict_traffic():
             raise RuntimeError(payload.get("message") or "Traffic prediction failed.")
 
         return payload["data"]
-    except subprocess.TimeoutExpired:
-        raise RuntimeError("Traffic prediction timed out on server.")
     finally:
         if os.path.exists(output_path):
             os.remove(output_path)
@@ -127,8 +126,30 @@ def predict_traffic():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output", required=True)
+    parser.add_argument("--daemon", action="store_true")
+    parser.add_argument("--output")
     args = parser.parse_args()
+
+    if args.daemon:
+        for raw_line in sys.stdin:
+            line = raw_line.strip()
+            if not line:
+                continue
+            req = json.loads(line)
+            req_id = req["id"]
+            output_path = req.get("output")
+            try:
+                data = _run_prediction_worker()
+                result_payload = {"status": "ok", "data": data}
+            except Exception as exc:
+                result_payload = {"status": "error", "message": str(exc)}
+
+            if output_path:
+                with open(output_path, "w", encoding="utf-8") as handle:
+                    json.dump(result_payload, handle)
+
+            print(f"NEXUS_DONE:{req_id}", flush=True)
+        sys.exit(0)
 
     try:
         data = _run_prediction_worker()

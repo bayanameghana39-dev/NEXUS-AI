@@ -1,6 +1,11 @@
+import json
 import logging
 import os
+import queue
+import subprocess
+import sys
 import threading
+import uuid
 from pathlib import Path
 
 import requests
@@ -13,11 +18,147 @@ ASSETS_DIR = Path(os.getenv("DEPLOYMENT_ASSETS_DIR", str(BASE_DIR / "deployment_
 
 _download_lock = threading.Lock()
 _ml_process_lock = threading.Lock()
+_worker_lock = threading.Lock()
+_active_worker_kind = None
+_active_worker_proc = None
 
 
 def get_ml_process_lock():
     """Return process-wide lock to prevent concurrent heavy ML subprocesses from exceeding 512 MB RAM."""
     return _ml_process_lock
+
+
+def _stop_active_worker_locked():
+    """Terminate the currently active persistent ML worker process to free all its RAM."""
+    global _active_worker_kind, _active_worker_proc
+
+    proc = _active_worker_proc
+    _active_worker_proc = None
+    _active_worker_kind = None
+
+    if proc is None:
+        return
+
+    try:
+        if proc.stdin and not proc.stdin.closed:
+            proc.stdin.close()
+    except OSError:
+        pass
+
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+
+    try:
+        if proc.stdout and not proc.stdout.closed:
+            proc.stdout.close()
+    except OSError:
+        pass
+
+
+def _ensure_worker_locked(worker_kind, module_name):
+    """Ensure the requested persistent ML worker is running, stopping any other heavy worker first."""
+    global _active_worker_kind, _active_worker_proc
+
+    if (
+        _active_worker_kind == worker_kind
+        and _active_worker_proc is not None
+        and _active_worker_proc.poll() is None
+    ):
+        return _active_worker_proc
+
+    _stop_active_worker_locked()
+
+    proc = subprocess.Popen(
+        [sys.executable, "-m", module_name, "--daemon"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=None,
+        text=True,
+        bufsize=1,
+        cwd=str(BASE_DIR),
+    )
+    _active_worker_kind = worker_kind
+    _active_worker_proc = proc
+    return proc
+
+
+def _wait_for_sentinel(proc, sentinel, timeout):
+    """Wait for a line containing `sentinel` from `proc.stdout` with timeout protection."""
+    line_queue = queue.Queue()
+
+    def _reader():
+        try:
+            for line in proc.stdout:
+                line_queue.put(line)
+                if sentinel in line:
+                    return
+        except Exception:
+            pass
+        finally:
+            line_queue.put(None)
+
+    thread = threading.Thread(target=_reader, daemon=True)
+    thread.start()
+
+    while True:
+        try:
+            line = line_queue.get(timeout=timeout)
+        except queue.Empty:
+            return False
+
+        if line is None:
+            return False
+        if sentinel in line:
+            return True
+
+
+def run_ml_worker_task(worker_kind, module_name, request_payload, timeout=90):
+    """Run one inference job on a persistent swapping ML worker (only one model family in RAM at a time)."""
+    with _ml_process_lock:
+        req_id = uuid.uuid4().hex
+        sentinel = f"NEXUS_DONE:{req_id}"
+        message = dict(request_payload)
+        message["id"] = req_id
+
+        with _worker_lock:
+            proc = _ensure_worker_locked(worker_kind, module_name)
+            try:
+                proc.stdin.write(json.dumps(message) + "\n")
+                proc.stdin.flush()
+            except OSError:
+                _stop_active_worker_locked()
+                proc = _ensure_worker_locked(worker_kind, module_name)
+                proc.stdin.write(json.dumps(message) + "\n")
+                proc.stdin.flush()
+
+            completed = _wait_for_sentinel(proc, sentinel, timeout=timeout)
+            if not completed:
+                exit_code = proc.poll()
+                _stop_active_worker_locked()
+                if exit_code is None:
+                    raise RuntimeError("ML worker timed out on server.")
+                raise RuntimeError(f"ML worker exited unexpectedly (exit code {exit_code}).")
+
+
+def prewarm_yolo_worker():
+    """Download core weights quickly and warm the YOLO daemon so user detections respond in seconds."""
+    try:
+        ensure_asset("yolo_model")
+        ensure_asset("lstm_model")
+        ensure_asset("scaler")
+        run_ml_worker_task(
+            "yolo",
+            "backend.services.vehicle_detection",
+            {"mode": "warmup"},
+            timeout=90,
+        )
+    except Exception as exc:
+        logger.warning("Background YOLO prewarm skipped: %s", exc)
 
 
 def _clean_env(name, default=""):
@@ -154,29 +295,36 @@ def ensure_asset(asset_key, download=True):
         repo_type = _clean_env("HF_REPO_TYPE", "model")
         ASSETS_DIR.mkdir(parents=True, exist_ok=True)
 
-        # Prefer lightweight streaming requests for the large dataset to avoid extra cache/RAM overhead.
-        if asset_key == "dataset":
-            downloader = _download_with_requests
-        else:
-            try:
-                import huggingface_hub  # noqa: F401
-                downloader = _download_with_hf_hub
-            except ImportError:
-                downloader = _download_with_requests
+        # Prefer lightweight direct HTTP streaming first (much faster than importing huggingface_hub on low CPU);
+        # fall back to huggingface_hub if streaming fails or returns None.
+        downloaders = [_download_with_requests]
+        try:
+            import huggingface_hub  # noqa: F401
+            downloaders.append(_download_with_hf_hub)
+        except ImportError:
+            pass
 
-        for candidate in hf_candidates:
-            try:
-                resolved = downloader(repo_id, candidate, repo_type, token)
-            except RuntimeError:
-                raise
-            except Exception as exc:
-                logger.warning("Asset download failed for %s (%s): %s", asset_key, candidate, type(exc).__name__)
-                raise RuntimeError(
-                    f"Failed to download '{candidate}' from Hugging Face repo '{repo_id}': {type(exc).__name__}"
-                ) from None
+        last_error = None
+        for downloader in downloaders:
+            for candidate in hf_candidates:
+                try:
+                    resolved = downloader(repo_id, candidate, repo_type, token)
+                except RuntimeError as exc:
+                    last_error = exc
+                    logger.warning("Asset download failed for %s (%s): %s", asset_key, candidate, exc)
+                    continue
+                except Exception as exc:
+                    last_error = RuntimeError(
+                        f"Failed to download '{candidate}' from Hugging Face repo '{repo_id}': {type(exc).__name__}"
+                    )
+                    logger.warning("Asset download failed for %s (%s): %s", asset_key, candidate, type(exc).__name__)
+                    continue
 
-            if resolved is not None and resolved.is_file() and resolved.stat().st_size > 0:
-                return resolved
+                if resolved is not None and resolved.is_file() and resolved.stat().st_size > 0:
+                    return resolved
+
+        if last_error is not None:
+            raise last_error
 
         raise FileNotFoundError(
             f"Asset '{asset_key}' was not found in Hugging Face repo '{repo_id}' "

@@ -3,18 +3,19 @@ import gc
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import time
 
-from backend.services.asset_manager import BASE_DIR, ensure_asset, get_ml_process_lock
+from backend.services.asset_manager import ensure_asset, run_ml_worker_task
 
 MAX_VIDEO_SAMPLED_FRAMES = 5
 MAX_VIDEO_BUDGET_SECONDS = 45.0
 YOLO_IMGSZ = 640
 YOLO_CONF = 0.10
 YOLO_IOU = 0.50
+
+_cached_yolo_pair = None
 
 
 def unload_yolo_model():
@@ -23,7 +24,11 @@ def unload_yolo_model():
 
 
 def _load_yolo_model():
-    """Download if needed and load the trained YOLO model on CPU."""
+    """Download if needed and cache the trained YOLO model within this worker process."""
+    global _cached_yolo_pair
+    if _cached_yolo_pair is not None:
+        return _cached_yolo_pair
+
     os.environ.setdefault(
         "YOLO_CONFIG_DIR",
         os.path.join(tempfile.gettempdir(), "Ultralytics"),
@@ -39,7 +44,8 @@ def _load_yolo_model():
     if not Path(model_path).is_file():
         raise FileNotFoundError(f"YOLO model not found: {model_path}")
 
-    return torch, YOLO(str(model_path))
+    _cached_yolo_pair = (torch, YOLO(str(model_path)))
+    return _cached_yolo_pair
 
 
 def _run_image_detection_worker(image_path):
@@ -226,43 +232,37 @@ def _run_video_analysis_worker(video_path):
     }
 
 
+def _dispatch_worker_mode(mode, input_path):
+    """Execute one YOLO worker task inside the current process."""
+    if mode == "warmup":
+        _load_yolo_model()
+        return {"ready": True}
+    if mode == "image":
+        return _run_image_detection_worker(input_path)
+    if mode == "frames":
+        with open(input_path, "r", encoding="utf-8") as handle:
+            return _run_frames_analysis_worker(json.load(handle))
+    return _run_video_analysis_worker(input_path)
+
+
 def _invoke_worker(mode, input_path):
-    """Run image, video, or frames YOLO worker in a short-lived subprocess and parse JSON output."""
+    """Run image, video, or frames YOLO task on the persistent swapping YOLO worker."""
     if os.getenv("NEXUS_INLINE_ML") == "1":
-        if mode == "image":
-            return _run_image_detection_worker(input_path)
-        if mode == "frames":
-            with open(input_path, "r", encoding="utf-8") as handle:
-                return _run_frames_analysis_worker(json.load(handle))
-        return _run_video_analysis_worker(input_path)
+        return _dispatch_worker_mode(mode, input_path)
 
     with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as output_file:
         output_path = output_file.name
 
     try:
-        with get_ml_process_lock():
-            completed = subprocess.run(
-                [
-                    sys.executable,
-                    "-m",
-                    "backend.services.vehicle_detection",
-                    "--mode",
-                    mode,
-                    "--input",
-                    str(input_path),
-                    "--output",
-                    output_path,
-                ],
-                cwd=str(BASE_DIR),
-                capture_output=True,
-                text=True,
-                timeout=110,
-            )
+        run_ml_worker_task(
+            "yolo",
+            "backend.services.vehicle_detection",
+            {"mode": mode, "input": str(input_path), "output": output_path},
+            timeout=90,
+        )
 
         if not Path(output_path).is_file() or Path(output_path).stat().st_size == 0:
-            detail = (completed.stderr or completed.stdout or "").strip().splitlines()
-            tail = detail[-1] if detail else f"exit code {completed.returncode}"
-            raise RuntimeError(f"Vehicle detection worker failed ({tail}).")
+            raise RuntimeError("Vehicle detection worker returned empty output.")
 
         with open(output_path, "r", encoding="utf-8") as handle:
             payload = json.load(handle)
@@ -271,8 +271,6 @@ def _invoke_worker(mode, input_path):
             raise RuntimeError(payload.get("message") or "Vehicle detection failed.")
 
         return payload["data"]
-    except subprocess.TimeoutExpired:
-        raise RuntimeError("Vehicle processing timed out on server.")
     finally:
         if os.path.exists(output_path):
             os.remove(output_path)
@@ -303,19 +301,35 @@ def analyze_video_frames(frame_paths):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=("image", "video", "frames"), required=True)
-    parser.add_argument("--input", required=True)
-    parser.add_argument("--output", required=True)
+    parser.add_argument("--daemon", action="store_true")
+    parser.add_argument("--mode", choices=("image", "video", "frames", "warmup"))
+    parser.add_argument("--input")
+    parser.add_argument("--output")
     args = parser.parse_args()
 
+    if args.daemon:
+        for raw_line in sys.stdin:
+            line = raw_line.strip()
+            if not line:
+                continue
+            req = json.loads(line)
+            req_id = req["id"]
+            output_path = req.get("output")
+            try:
+                data = _dispatch_worker_mode(req.get("mode"), req.get("input", ""))
+                result_payload = {"status": "ok", "data": data}
+            except Exception as exc:
+                result_payload = {"status": "error", "message": str(exc)}
+
+            if output_path:
+                with open(output_path, "w", encoding="utf-8") as handle:
+                    json.dump(result_payload, handle)
+
+            print(f"NEXUS_DONE:{req_id}", flush=True)
+        sys.exit(0)
+
     try:
-        if args.mode == "image":
-            data = _run_image_detection_worker(args.input)
-        elif args.mode == "frames":
-            with open(args.input, "r", encoding="utf-8") as handle:
-                data = _run_frames_analysis_worker(json.load(handle))
-        else:
-            data = _run_video_analysis_worker(args.input)
+        data = _dispatch_worker_mode(args.mode, args.input)
         result_payload = {"status": "ok", "data": data}
         exit_code = 0
     except Exception as exc:
