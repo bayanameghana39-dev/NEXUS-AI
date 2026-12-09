@@ -5,10 +5,11 @@ import gc
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 
-from backend.services.asset_manager import ensure_asset, run_ml_worker_task
+from backend.services.asset_manager import BASE_DIR, ensure_asset, get_ml_process_lock
 
 _cached_tf_artifacts = None
 
@@ -94,7 +95,7 @@ def _run_prediction_worker():
 
 
 def predict_traffic():
-    """Run 3-step traffic prediction on the persistent swapping TensorFlow worker."""
+    """Run 3-step traffic prediction in an isolated subprocess so TensorFlow RAM is freed on return."""
     if os.getenv("NEXUS_INLINE_ML") == "1":
         return _run_prediction_worker()
 
@@ -102,15 +103,25 @@ def predict_traffic():
         output_path = output_file.name
 
     try:
-        run_ml_worker_task(
-            "tf",
-            "backend.services.traffic_prediction",
-            {"output": output_path},
-            timeout=95,
-        )
+        with get_ml_process_lock():
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "backend.services.traffic_prediction",
+                    "--output",
+                    output_path,
+                ],
+                cwd=str(BASE_DIR),
+                capture_output=True,
+                text=True,
+                timeout=110,
+            )
 
         if not Path(output_path).is_file() or Path(output_path).stat().st_size == 0:
-            raise RuntimeError("Traffic prediction worker returned empty output.")
+            detail = (completed.stderr or completed.stdout or "").strip().splitlines()
+            tail = detail[-1] if detail else f"exit code {completed.returncode}"
+            raise RuntimeError(f"Traffic prediction worker failed ({tail}).")
 
         with open(output_path, "r", encoding="utf-8") as handle:
             payload = json.load(handle)
@@ -119,6 +130,8 @@ def predict_traffic():
             raise RuntimeError(payload.get("message") or "Traffic prediction failed.")
 
         return payload["data"]
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Traffic prediction timed out on server.")
     finally:
         if os.path.exists(output_path):
             os.remove(output_path)
@@ -126,30 +139,8 @@ def predict_traffic():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--daemon", action="store_true")
-    parser.add_argument("--output")
+    parser.add_argument("--output", required=True)
     args = parser.parse_args()
-
-    if args.daemon:
-        for raw_line in sys.stdin:
-            line = raw_line.strip()
-            if not line:
-                continue
-            req = json.loads(line)
-            req_id = req["id"]
-            output_path = req.get("output")
-            try:
-                data = _run_prediction_worker()
-                result_payload = {"status": "ok", "data": data}
-            except Exception as exc:
-                result_payload = {"status": "error", "message": str(exc)}
-
-            if output_path:
-                with open(output_path, "w", encoding="utf-8") as handle:
-                    json.dump(result_payload, handle)
-
-            print(f"NEXUS_DONE:{req_id}", flush=True)
-        sys.exit(0)
 
     try:
         data = _run_prediction_worker()

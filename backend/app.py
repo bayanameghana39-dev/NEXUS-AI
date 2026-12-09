@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 from pathlib import Path
 from flask import Flask, jsonify, request, Response, send_from_directory
 from flask_cors import CORS
-from backend.services.asset_manager import get_model_status, prewarm_yolo_worker
+from backend.services.asset_manager import get_model_status, prewarm_model_files
 from backend.services.traffic_prediction import predict_traffic
 from backend.services.vehicle_detection import detect_vehicles, analyze_video, analyze_video_frames
 
@@ -26,7 +26,7 @@ DATASET_DIR = BASE_DIR / "NEXUS_AI" / "datasets"
 RESULTS_DIR = BASE_DIR / "NEXUS_AI" / "results"
 
 if os.getenv("NEXUS_NO_PREWARM") != "1" and (not app.debug or os.getenv("WERKZEUG_RUN_MAIN") == "true"):
-    threading.Thread(target=prewarm_yolo_worker, daemon=True).start()
+    threading.Thread(target=prewarm_model_files, daemon=True).start()
 
 
 @app.route("/")
