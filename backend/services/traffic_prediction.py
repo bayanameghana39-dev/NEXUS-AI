@@ -1,4 +1,5 @@
 from collections import deque
+import gc
 import io
 import threading
 
@@ -13,12 +14,33 @@ _lstm_model = None
 _scaler = None
 
 
+def unload_prediction_artifacts():
+    """Release loaded TensorFlow/Keras prediction artifacts to free RAM."""
+    global _lstm_model, _scaler
+
+    with _model_lock:
+        was_loaded = _lstm_model is not None or _scaler is not None
+        _lstm_model = None
+        _scaler = None
+
+    if was_loaded:
+        try:
+            import tensorflow as tf
+            tf.keras.backend.clear_session()
+        except Exception:
+            pass
+        gc.collect()
+
+
 def _get_prediction_artifacts():
     """Lazily download and load the LSTM model and scaler on first use."""
     global _lstm_model, _scaler
 
     if _lstm_model is not None and _scaler is not None:
         return _lstm_model, _scaler
+
+    from backend.services.vehicle_detection import unload_yolo_model
+    unload_yolo_model()
 
     with _model_lock:
         if _lstm_model is None or _scaler is None:

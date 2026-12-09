@@ -1042,12 +1042,13 @@ footer {
 <script src="config.js"></script>
 <script>
 const IS_LOCAL_HOST = ["127.0.0.1", "localhost", ""].includes(window.location.hostname);
+const IS_RENDER_HOST = window.location.hostname.endsWith(".onrender.com");
 const CONFIGURED_API = window.NEXUS_CONFIG && window.NEXUS_CONFIG.API_BASE_URL
     ? String(window.NEXUS_CONFIG.API_BASE_URL).replace(/\/+$/, "")
     : "";
 const API = IS_LOCAL_HOST
     ? "http://127.0.0.1:5000"
-    : (CONFIGURED_API || "https://nexus-ai-backend.onrender.com");
+    : (IS_RENDER_HOST ? window.location.origin : (CONFIGURED_API || "https://nexus-ai-backend-0svz.onrender.com"));
 
 let trafficMap = null;
 let locationMarker = null;
@@ -1353,7 +1354,7 @@ async function checkBackend() {
     const statusEl = document.getElementById("backendStatus");
 
     try {
-        const response = await fetch(`${API}/`);
+        const response = await fetch(`${API}/api/health`);
         if (!response.ok) {
             throw new Error("Backend unavailable");
         }

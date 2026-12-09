@@ -1,3 +1,4 @@
+import gc
 import os
 from pathlib import Path
 import tempfile
@@ -11,6 +12,18 @@ _yolo_lock = threading.Lock()
 _yolo_model = None
 
 
+def unload_yolo_model():
+    """Release loaded PyTorch/YOLO model to free RAM."""
+    global _yolo_model
+
+    with _yolo_lock:
+        was_loaded = _yolo_model is not None
+        _yolo_model = None
+
+    if was_loaded:
+        gc.collect()
+
+
 def _get_yolo_model():
     """Lazily download and load the trained YOLO model on first use."""
     global _yolo_model
@@ -18,12 +31,17 @@ def _get_yolo_model():
     if _yolo_model is not None:
         return _yolo_model
 
+    from backend.services.traffic_prediction import unload_prediction_artifacts
+    unload_prediction_artifacts()
+
     with _yolo_lock:
         if _yolo_model is None:
             os.environ.setdefault(
                 "YOLO_CONFIG_DIR",
                 os.path.join(tempfile.gettempdir(), "Ultralytics"),
             )
+            import torch
+            torch.set_num_threads(1)
             from ultralytics import YOLO
 
             model_path = ensure_asset("yolo_model")

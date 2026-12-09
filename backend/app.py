@@ -2,7 +2,7 @@ import os
 import requests
 from dotenv import load_dotenv
 from pathlib import Path
-from flask import Flask, jsonify, request, Response
+from flask import Flask, jsonify, request, Response, send_from_directory
 from flask_cors import CORS
 from backend.services.asset_manager import get_model_status
 from backend.services.traffic_prediction import predict_traffic
@@ -19,6 +19,7 @@ CORS(app, resources={r"/*": {"origins": cors_origins}})
 # Project paths
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / "backend" / ".env")
+FRONTEND_DIR = BASE_DIR / "frontend"
 MODEL_DIR = BASE_DIR / "NEXUS_AI" / "models"
 DATASET_DIR = BASE_DIR / "NEXUS_AI" / "datasets"
 RESULTS_DIR = BASE_DIR / "NEXUS_AI" / "results"
@@ -26,8 +27,25 @@ RESULTS_DIR = BASE_DIR / "NEXUS_AI" / "results"
 
 @app.route("/")
 def home():
+    index_file = FRONTEND_DIR / "index.html"
+    if index_file.is_file():
+        return send_from_directory(FRONTEND_DIR, "index.html")
     return jsonify({
         "project": "NEXUS AI",
+        "message": "Traffic Monitoring Backend is running"
+    })
+
+
+@app.route("/config.js")
+def frontend_config():
+    return send_from_directory(FRONTEND_DIR, "config.js")
+
+
+@app.route("/api/health")
+def health_check():
+    return jsonify({
+        "project": "NEXUS AI",
+        "status": "ok",
         "message": "Traffic Monitoring Backend is running"
     })
 

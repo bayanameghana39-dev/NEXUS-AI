@@ -8,6 +8,6 @@ pandas
 joblib
 scikit-learn
 opencv-python-headless
-tensorflow
+tensorflow-cpu
 ultralytics
 gunicorn
