@@ -2,6 +2,7 @@ Flask
 flask-cors
 python-dotenv
 requests
+huggingface_hub
 numpy
 pandas
 joblib

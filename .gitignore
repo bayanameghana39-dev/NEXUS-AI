@@ -5,6 +5,7 @@ __pycache__/
 /NEXUS_AI/datasets/
 /NEXUS_AI/models/
 /NEXUS_AI/results/
+/deployment_assets/
 
 # Protect Python environment
 /backend/.venv/

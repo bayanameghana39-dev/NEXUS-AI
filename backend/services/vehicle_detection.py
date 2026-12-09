@@ -1,23 +1,38 @@
-
+import os
 from pathlib import Path
-from ultralytics import YOLO
+import tempfile
+import threading
+
 import cv2
 
-# Project paths
-BASE_DIR = Path(__file__).resolve().parents[2]
+from backend.services.asset_manager import ensure_asset
 
-MODEL_PATH = (
-    BASE_DIR
-    / "NEXUS_AI"
-    / "models"
-    / "vehicle_detection_best.pt"
-)
+_yolo_lock = threading.Lock()
+_yolo_model = None
 
-# Load the existing trained YOLO model (read-only)
-if not MODEL_PATH.is_file():
-    raise FileNotFoundError(f"YOLO model not found: {MODEL_PATH}")
 
-model = YOLO(str(MODEL_PATH))
+def _get_yolo_model():
+    """Lazily download and load the trained YOLO model on first use."""
+    global _yolo_model
+
+    if _yolo_model is not None:
+        return _yolo_model
+
+    with _yolo_lock:
+        if _yolo_model is None:
+            os.environ.setdefault(
+                "YOLO_CONFIG_DIR",
+                os.path.join(tempfile.gettempdir(), "Ultralytics"),
+            )
+            from ultralytics import YOLO
+
+            model_path = ensure_asset("yolo_model")
+            if not Path(model_path).is_file():
+                raise FileNotFoundError(f"YOLO model not found: {model_path}")
+
+            _yolo_model = YOLO(str(model_path))
+
+    return _yolo_model
 
 
 def detect_vehicles(image_path):
@@ -25,15 +40,15 @@ def detect_vehicles(image_path):
     Detect vehicles in an image.
     Does not save or modify any project results.
     """
-
     if not Path(image_path).is_file():
         raise FileNotFoundError("Input image not found.")
 
+    model = _get_yolo_model()
     results = model.predict(
         source=str(image_path),
         save=False,
         verbose=False,
-        device="cpu"
+        device="cpu",
     )
 
     detections = []
@@ -53,22 +68,24 @@ def detect_vehicles(image_path):
                 "bounding_box": [
                     round(float(value), 2)
                     for value in coordinates
-                ]
+                ],
             })
 
     return {
         "total_vehicles": len(detections),
-        "detections": detections
+        "detections": detections,
     }
+
+
 def analyze_video(video_path):
     """
     Analyze an uploaded video using the existing YOLO model.
     Does not save or modify project results.
     """
-
     if not Path(video_path).is_file():
         raise FileNotFoundError("Input video not found.")
 
+    model = _get_yolo_model()
     video = cv2.VideoCapture(str(video_path))
 
     if not video.isOpened():
@@ -92,7 +109,7 @@ def analyze_video(video_path):
                     source=frame,
                     save=False,
                     verbose=False,
-                    device="cpu"
+                    device="cpu",
                 )
 
                 for result in results:
@@ -119,5 +136,5 @@ def analyze_video(video_path):
     return {
         "frames_analyzed": frames_analyzed,
         "total_vehicles": total_vehicles,
-        "vehicle_counts": vehicle_counts
+        "vehicle_counts": vehicle_counts,
     }

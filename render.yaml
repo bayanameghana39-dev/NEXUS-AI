@@ -1,11 +1,23 @@
-﻿services:
+services:
   - type: web
     name: nexus-ai-backend
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn backend.app:app --bind 0.0.0.0:$PORT
+    startCommand: gunicorn backend.app:app --bind 0.0.0.0:$PORT --workers 1 --threads 2 --timeout 120
     healthCheckPath: /
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.8
+      - key: TF_ENABLE_ONEDNN_OPTS
+        value: "0"
+      - key: HF_REPO_ID
+        value: nexusai-meghana/nexus-ai-assets
+      - key: HF_TOKEN
+        sync: false
+      - key: TOMTOM_API_KEY
+        sync: false
+      - key: TOMTOM_MAP_API_KEY
+        sync: false
+      - key: ALLOWED_ORIGINS
+        value: "*"

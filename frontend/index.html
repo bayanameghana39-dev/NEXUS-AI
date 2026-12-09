@@ -1039,8 +1039,15 @@ footer {
 
 </div>
 
+<script src="config.js"></script>
 <script>
-const API = "http://127.0.0.1:5000";
+const IS_LOCAL_HOST = ["127.0.0.1", "localhost", ""].includes(window.location.hostname);
+const CONFIGURED_API = window.NEXUS_CONFIG && window.NEXUS_CONFIG.API_BASE_URL
+    ? String(window.NEXUS_CONFIG.API_BASE_URL).replace(/\/+$/, "")
+    : "";
+const API = IS_LOCAL_HOST
+    ? "http://127.0.0.1:5000"
+    : (CONFIGURED_API || "https://nexus-ai-backend.onrender.com");
 
 let trafficMap = null;
 let locationMarker = null;

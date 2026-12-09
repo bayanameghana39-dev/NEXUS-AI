@@ -1,49 +1,73 @@
+from collections import deque
+import io
+import threading
 
-from pathlib import Path
+import joblib
 import numpy as np
 import pandas as pd
-import tensorflow as tf
-import joblib
 
-# Project paths
-BASE_DIR = Path(__file__).resolve().parents[2]
+from backend.services.asset_manager import ensure_asset
 
-MODEL_PATH = BASE_DIR / "NEXUS_AI" / "models" / "metr_la_lstm.keras"
-SCALER_PATH = BASE_DIR / "NEXUS_AI" / "models" / "metr_la_scaler.pkl"
-DATASET_PATH = BASE_DIR / "NEXUS_AI" / "datasets" / "METR-LA.csv"
-
-# Load existing trained files (read-only)
-model = tf.keras.models.load_model(
-    MODEL_PATH,
-    compile=False
-)
-
-scaler = joblib.load(SCALER_PATH)
+_model_lock = threading.Lock()
+_lstm_model = None
+_scaler = None
 
 
-def predict_traffic():
-    # Read existing dataset
-    data = pd.read_csv(DATASET_PATH)
+def _get_prediction_artifacts():
+    """Lazily download and load the LSTM model and scaler on first use."""
+    global _lstm_model, _scaler
 
-    # Remove timestamp column
+    if _lstm_model is not None and _scaler is not None:
+        return _lstm_model, _scaler
+
+    with _model_lock:
+        if _lstm_model is None or _scaler is None:
+            import tensorflow as tf
+
+            model_path = ensure_asset("lstm_model")
+            scaler_path = ensure_asset("scaler")
+
+            _lstm_model = tf.keras.models.load_model(model_path, compile=False)
+            _scaler = joblib.load(scaler_path)
+
+    return _lstm_model, _scaler
+
+
+def _read_latest_traffic_rows(dataset_path, steps=12):
+    """Read only the header and last `steps` non-empty rows to keep memory low."""
+    with open(dataset_path, "r", encoding="utf-8") as csv_file:
+        header = csv_file.readline()
+        if not header:
+            raise ValueError("Traffic dataset is empty.")
+
+        tail_lines = deque(maxlen=steps)
+        for line in csv_file:
+            if line.strip():
+                tail_lines.append(line)
+
+    if len(tail_lines) < steps:
+        raise ValueError(f"Expected at least {steps} rows in traffic dataset.")
+
+    csv_buffer = io.StringIO(header + "".join(tail_lines))
+    data = pd.read_csv(csv_buffer)
     traffic_data = data.iloc[:, 1:].astype(float)
 
     if traffic_data.shape[1] != 207:
         raise ValueError("Expected exactly 207 traffic sensors.")
 
-    # Use the latest 12 time steps
-    latest_data = traffic_data.tail(12).to_numpy()
+    return traffic_data.to_numpy()
 
-    # Apply the existing scaler
+
+def predict_traffic():
+    """Run 3-step traffic prediction using the trained LSTM model and dataset."""
+    model, scaler = _get_prediction_artifacts()
+    dataset_path = ensure_asset("dataset")
+
+    latest_data = _read_latest_traffic_rows(dataset_path, steps=12)
     scaled_data = scaler.transform(latest_data)
-
-    # Prepare LSTM input
     model_input = np.expand_dims(scaled_data, axis=0)
 
-    # Predict next 3 time steps
     predictions = model.predict(model_input, verbose=0)
-
-    # Convert predictions back to original scale
     predictions = predictions.reshape(-1, 207)
     predictions = scaler.inverse_transform(predictions)
 
@@ -51,5 +75,5 @@ def predict_traffic():
         "sensor_count": 207,
         "prediction_steps": 3,
         "interval_minutes": 5,
-        "predictions": predictions.tolist()
+        "predictions": predictions.tolist(),
     }

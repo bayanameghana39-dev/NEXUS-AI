@@ -4,11 +4,17 @@ from dotenv import load_dotenv
 from pathlib import Path
 from flask import Flask, jsonify, request, Response
 from flask_cors import CORS
+from backend.services.asset_manager import get_model_status
 from backend.services.traffic_prediction import predict_traffic
 from backend.services.vehicle_detection import detect_vehicles, analyze_video
 
 app = Flask(__name__)
-CORS(app)
+
+allowed_origins = os.getenv("ALLOWED_ORIGINS", "*").strip()
+cors_origins = "*" if allowed_origins == "*" else [
+    origin.strip() for origin in allowed_origins.split(",") if origin.strip()
+]
+CORS(app, resources={r"/*": {"origins": cors_origins}})
 
 # Project paths
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -153,16 +159,7 @@ def analyze_vehicle_video():
 
 @app.route("/api/models/status")
 def model_status():
-    models = {
-        "YOLO": MODEL_DIR / "vehicle_detection_best.pt",
-        "LSTM": MODEL_DIR / "metr_la_lstm.keras",
-        "Scaler": MODEL_DIR / "metr_la_scaler.pkl"
-    }
-
-    return jsonify({
-        name: "Available" if path.is_file() else "Missing"
-        for name, path in models.items()
-    })
+    return jsonify(get_model_status())
 @app.route("/api/traffic/live", methods=["GET"])
 def live_traffic():
     try:
