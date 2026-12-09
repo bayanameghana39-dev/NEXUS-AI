@@ -1492,6 +1492,85 @@ if (videoInput) {
     });
 }
 
+async function extractVideoFramesForAnalysis(file, maxFrames = 6) {
+    return new Promise(resolve => {
+        const video = document.createElement("video");
+        const objectUrl = URL.createObjectURL(file);
+        let settled = false;
+
+        const finish = frames => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(overallTimer);
+            URL.revokeObjectURL(objectUrl);
+            video.removeAttribute("src");
+            video.load();
+            resolve(frames);
+        };
+
+        const overallTimer = setTimeout(() => finish(null), 10000);
+
+        video.preload = "auto";
+        video.muted = true;
+        video.playsInline = true;
+        video.src = objectUrl;
+
+        video.onerror = () => finish(null);
+
+        video.onloadeddata = async () => {
+            try {
+                const vw = video.videoWidth || 0;
+                const vh = video.videoHeight || 0;
+                if (!vw || !vh) {
+                    finish(null);
+                    return;
+                }
+
+                const scale = vw > 640 ? 640 / vw : 1;
+                const canvas = document.createElement("canvas");
+                canvas.width = Math.max(1, Math.round(vw * scale));
+                canvas.height = Math.max(1, Math.round(vh * scale));
+                const ctx = canvas.getContext("2d");
+                if (!ctx) {
+                    finish(null);
+                    return;
+                }
+
+                const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+                const timestamps = duration > 0.2
+                    ? Array.from({ length: maxFrames }, (_, idx) =>
+                        Math.min(duration - 0.05, (duration * (idx + 0.5)) / maxFrames)
+                    )
+                    : [0];
+
+                const blobs = [];
+                for (const ts of timestamps) {
+                    if (duration > 0.2) {
+                        await new Promise(seekDone => {
+                            const onSeeked = () => {
+                                video.removeEventListener("seeked", onSeeked);
+                                seekDone();
+                            };
+                            video.addEventListener("seeked", onSeeked, { once: true });
+                            video.currentTime = ts;
+                            setTimeout(seekDone, 1200);
+                        });
+                    }
+                    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                    const blob = await new Promise(blobDone => canvas.toBlob(blobDone, "image/jpeg", 0.82));
+                    if (blob && blob.size > 0) {
+                        blobs.push(blob);
+                    }
+                }
+
+                finish(blobs.length > 0 ? blobs : null);
+            } catch {
+                finish(null);
+            }
+        };
+    });
+}
+
 // Analyze uploaded video
 async function analyzeVideo() {
     const input = document.getElementById("videoInput");
@@ -1502,8 +1581,18 @@ async function analyzeVideo() {
         return;
     }
 
+    const file = input.files[0];
+    output.textContent = "Preparing video frames for analysis...";
+
+    const extractedFrames = await extractVideoFramesForAnalysis(file, 6);
     const formData = new FormData();
-    formData.append("video", input.files[0]);
+    if (extractedFrames && extractedFrames.length > 0) {
+        extractedFrames.forEach((blob, idx) => {
+            formData.append("frames", blob, `frame_${idx}.jpg`);
+        });
+    } else {
+        formData.append("video", file);
+    }
 
     output.textContent = "Analyzing video. Please wait...";
 

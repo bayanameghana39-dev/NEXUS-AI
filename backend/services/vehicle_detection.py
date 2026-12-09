@@ -10,8 +10,8 @@ import time
 
 from backend.services.asset_manager import BASE_DIR, ensure_asset, get_ml_process_lock
 
-MAX_VIDEO_SAMPLED_FRAMES = 15
-MAX_VIDEO_BUDGET_SECONDS = 55.0
+MAX_VIDEO_SAMPLED_FRAMES = 6
+MAX_VIDEO_BUDGET_SECONDS = 30.0
 
 
 def unload_yolo_model():
@@ -28,13 +28,15 @@ def _load_yolo_model():
     import torch
 
     torch.set_num_threads(1)
+    if hasattr(torch.backends, "mkldnn"):
+        torch.backends.mkldnn.enabled = False
     from ultralytics import YOLO
 
     model_path = ensure_asset("yolo_model")
     if not Path(model_path).is_file():
         raise FileNotFoundError(f"YOLO model not found: {model_path}")
 
-    return YOLO(str(model_path))
+    return torch, YOLO(str(model_path))
 
 
 def _run_image_detection_worker(image_path):
@@ -42,14 +44,15 @@ def _run_image_detection_worker(image_path):
     if not Path(image_path).is_file():
         raise FileNotFoundError("Input image not found.")
 
-    model = _load_yolo_model()
-    results = model.predict(
-        source=str(image_path),
-        save=False,
-        verbose=False,
-        device="cpu",
-        imgsz=416,
-    )
+    torch, model = _load_yolo_model()
+    with torch.inference_mode():
+        results = model.predict(
+            source=str(image_path),
+            save=False,
+            verbose=False,
+            device="cpu",
+            imgsz=416,
+        )
 
     detections = []
 
@@ -77,74 +80,132 @@ def _run_image_detection_worker(image_path):
     }
 
 
+def _run_frames_analysis_worker(frame_paths):
+    """Analyze pre-extracted video frame images inside the current process."""
+    valid_paths = [path for path in frame_paths if Path(path).is_file()]
+    if not valid_paths:
+        raise ValueError("No valid video frames were provided.")
+
+    torch, model = _load_yolo_model()
+    vehicle_counts = {}
+    total_vehicles = 0
+    frames_analyzed = 0
+    started_at = time.monotonic()
+
+    for path in valid_paths[:MAX_VIDEO_SAMPLED_FRAMES]:
+        if frames_analyzed > 0 and (time.monotonic() - started_at) >= MAX_VIDEO_BUDGET_SECONDS:
+            break
+
+        with torch.inference_mode():
+            results = model.predict(
+                source=str(path),
+                save=False,
+                verbose=False,
+                device="cpu",
+                imgsz=320,
+            )
+
+        for result in results:
+            if result.boxes is None:
+                continue
+
+            for box in result.boxes:
+                class_id = int(box.cls[0].item())
+                vehicle_name = model.names[class_id]
+                vehicle_counts[vehicle_name] = vehicle_counts.get(vehicle_name, 0) + 1
+                total_vehicles += 1
+
+        frames_analyzed += 1
+
+    return {
+        "frames_analyzed": frames_analyzed,
+        "total_vehicles": total_vehicles,
+        "vehicle_counts": vehicle_counts,
+    }
+
+
 def _run_video_analysis_worker(video_path):
-    """Analyze a video inside the current process with frame-stride and time budgeting."""
+    """Analyze a video inside the current process with seeking, resize, and time budgeting."""
     if not Path(video_path).is_file():
         raise FileNotFoundError("Input video not found.")
 
     import cv2
 
-    model = _load_yolo_model()
+    torch, model = _load_yolo_model()
     video = cv2.VideoCapture(str(video_path))
+    if hasattr(cv2, "CAP_PROP_BUFFERSIZE"):
+        video.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
     if not video.isOpened():
         raise ValueError("Could not open the uploaded video.")
 
     total_frames = int(video.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-    stride = 10
-    if total_frames > 0:
-        stride = max(10, total_frames // MAX_VIDEO_SAMPLED_FRAMES)
-
     vehicle_counts = {}
     total_vehicles = 0
     frames_analyzed = 0
-    frame_number = 0
     started_at = time.monotonic()
 
+    def _analyze_frame(frame):
+        nonlocal total_vehicles, frames_analyzed
+        height, width = frame.shape[:2]
+        if width > 640:
+            scale = 640.0 / width
+            frame = cv2.resize(
+                frame,
+                (640, max(1, int(height * scale))),
+                interpolation=cv2.INTER_AREA,
+            )
+
+        with torch.inference_mode():
+            results = model.predict(
+                source=frame,
+                save=False,
+                verbose=False,
+                device="cpu",
+                imgsz=320,
+            )
+
+        for result in results:
+            if result.boxes is None:
+                continue
+
+            for box in result.boxes:
+                class_id = int(box.cls[0].item())
+                vehicle_name = model.names[class_id]
+                vehicle_counts[vehicle_name] = vehicle_counts.get(vehicle_name, 0) + 1
+                total_vehicles += 1
+
+        frames_analyzed += 1
+
     try:
-        while frames_analyzed < MAX_VIDEO_SAMPLED_FRAMES:
-            if frames_analyzed > 0 and (time.monotonic() - started_at) >= MAX_VIDEO_BUDGET_SECONDS:
-                break
-
-            success, frame = video.read()
-            if not success:
-                break
-
-            if frame_number % stride == 0:
-                height, width = frame.shape[:2]
-                if width > 640:
-                    scale = 640.0 / width
-                    frame = cv2.resize(
-                        frame,
-                        (640, max(1, int(height * scale))),
-                        interpolation=cv2.INTER_AREA,
-                    )
-
-                results = model.predict(
-                    source=frame,
-                    save=False,
-                    verbose=False,
-                    device="cpu",
-                    imgsz=416,
-                )
-
-                for result in results:
-                    if result.boxes is None:
-                        continue
-
-                    for box in result.boxes:
-                        class_id = int(box.cls[0].item())
-                        vehicle_name = model.names[class_id]
-
-                        vehicle_counts[vehicle_name] = (
-                            vehicle_counts.get(vehicle_name, 0) + 1
-                        )
-
-                        total_vehicles += 1
-
-                frames_analyzed += 1
-
-            frame_number += 1
+        if total_frames > 0:
+            sample_count = min(MAX_VIDEO_SAMPLED_FRAMES, max(1, total_frames // 10 or 1))
+            step = max(1, total_frames // sample_count)
+            target_indices = [min(total_frames - 1, i * step) for i in range(sample_count)]
+            for idx in target_indices:
+                if frames_analyzed > 0 and (time.monotonic() - started_at) >= MAX_VIDEO_BUDGET_SECONDS:
+                    break
+                video.set(cv2.CAP_PROP_POS_FRAMES, idx)
+                success, frame = video.read()
+                if not success or frame is None:
+                    continue
+                _analyze_frame(frame)
+                del frame
+        else:
+            frame_number = 0
+            while frames_analyzed < MAX_VIDEO_SAMPLED_FRAMES:
+                if frames_analyzed > 0 and (time.monotonic() - started_at) >= MAX_VIDEO_BUDGET_SECONDS:
+                    break
+                if frame_number % 15 == 0:
+                    success, frame = video.read()
+                    if not success or frame is None:
+                        break
+                    _analyze_frame(frame)
+                    del frame
+                else:
+                    if not video.grab():
+                        break
+                frame_number += 1
 
     finally:
         video.release()
@@ -157,10 +218,13 @@ def _run_video_analysis_worker(video_path):
 
 
 def _invoke_worker(mode, input_path):
-    """Run image or video YOLO worker in a short-lived subprocess and parse JSON output."""
+    """Run image, video, or frames YOLO worker in a short-lived subprocess and parse JSON output."""
     if os.getenv("NEXUS_INLINE_ML") == "1":
         if mode == "image":
             return _run_image_detection_worker(input_path)
+        if mode == "frames":
+            with open(input_path, "r", encoding="utf-8") as handle:
+                return _run_frames_analysis_worker(json.load(handle))
         return _run_video_analysis_worker(input_path)
 
     with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as output_file:
@@ -215,9 +279,22 @@ def analyze_video(video_path):
     return _invoke_worker("video", video_path)
 
 
+def analyze_video_frames(frame_paths):
+    """Analyze a batch of pre-extracted video frame images without modifying project results."""
+    with tempfile.NamedTemporaryFile(suffix=".json", mode="w", encoding="utf-8", delete=False) as list_file:
+        json.dump([str(path) for path in frame_paths], list_file)
+        manifest_path = list_file.name
+
+    try:
+        return _invoke_worker("frames", manifest_path)
+    finally:
+        if os.path.exists(manifest_path):
+            os.remove(manifest_path)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=("image", "video"), required=True)
+    parser.add_argument("--mode", choices=("image", "video", "frames"), required=True)
     parser.add_argument("--input", required=True)
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
@@ -225,6 +302,9 @@ if __name__ == "__main__":
     try:
         if args.mode == "image":
             data = _run_image_detection_worker(args.input)
+        elif args.mode == "frames":
+            with open(args.input, "r", encoding="utf-8") as handle:
+                data = _run_frames_analysis_worker(json.load(handle))
         else:
             data = _run_video_analysis_worker(args.input)
         result_payload = {"status": "ok", "data": data}

@@ -6,7 +6,7 @@ from flask import Flask, jsonify, request, Response, send_from_directory
 from flask_cors import CORS
 from backend.services.asset_manager import get_model_status
 from backend.services.traffic_prediction import predict_traffic
-from backend.services.vehicle_detection import detect_vehicles, analyze_video
+from backend.services.vehicle_detection import detect_vehicles, analyze_video, analyze_video_frames
 
 app = Flask(__name__)
 
@@ -123,6 +123,43 @@ def vehicle_detection():
 def analyze_vehicle_video():
     import tempfile
     import os
+
+    uploaded_frames = [
+        f for f in request.files.getlist("frames")
+        if f and f.filename
+    ]
+    if uploaded_frames:
+        temp_paths = []
+        try:
+            for uploaded_frame in uploaded_frames[:8]:
+                suffix = Path(uploaded_frame.filename).suffix.lower()
+                if suffix not in [".jpg", ".jpeg", ".png", ".webp"]:
+                    continue
+                with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as temp_file:
+                    temp_paths.append(temp_file.name)
+                    uploaded_frame.save(temp_file.name)
+
+            if not temp_paths:
+                return jsonify({
+                    "status": "error",
+                    "message": "No valid video frames uploaded."
+                }), 400
+
+            result = analyze_video_frames(temp_paths)
+            return jsonify({
+                "status": "success",
+                "message": "Video analysis completed.",
+                "data": result
+            })
+        except Exception as e:
+            return jsonify({
+                "status": "error",
+                "message": str(e)
+            }), 500
+        finally:
+            for path in temp_paths:
+                if os.path.exists(path):
+                    os.remove(path)
 
     if "video" not in request.files:
         return jsonify({
