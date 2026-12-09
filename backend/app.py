@@ -178,10 +178,15 @@ def analyze_vehicle_video():
 @app.route("/api/models/status")
 def model_status():
     return jsonify(get_model_status())
+def _clean_env(name):
+    value = os.getenv(name)
+    return value.strip(" \t\r\n\"'") if value else ""
+
+
 @app.route("/api/traffic/live", methods=["GET"])
 def live_traffic():
     try:
-        api_key = os.getenv("TOMTOM_API_KEY")
+        api_key = _clean_env("TOMTOM_API_KEY")
 
         if not api_key:
             return jsonify({
@@ -294,28 +299,45 @@ def _proxy_tomtom_tile(url_template, z, x, y):
             "message": "Tile coordinates out of range for zoom level."
         }), 400
 
-    api_key = os.getenv("TOMTOM_MAP_API_KEY")
-    if not api_key:
+    primary_key = _clean_env("TOMTOM_MAP_API_KEY")
+    fallback_key = _clean_env("TOMTOM_API_KEY")
+    candidate_keys = []
+    for key in (primary_key, fallback_key):
+        if key and key not in candidate_keys:
+            candidate_keys.append(key)
+    if not candidate_keys:
         return jsonify({
             "status": "error",
             "message": "TomTom map API key is missing."
         }), 500
 
     url = url_template.format(z=z_int, x=x_int, y=y_int)
+    last_status = None
 
     try:
-        tile_response = requests.get(
-            url,
-            params={"key": api_key, "tileSize": 256},
-            timeout=15
-        )
-        tile_response.raise_for_status()
+        for index, key in enumerate(candidate_keys):
+            tile_response = requests.get(
+                url,
+                params={"key": key, "tileSize": 256},
+                timeout=15
+            )
+            if tile_response.status_code in (401, 403) and index + 1 < len(candidate_keys):
+                last_status = tile_response.status_code
+                continue
 
-        return Response(
-            tile_response.content,
-            status=200,
-            content_type="image/png"
-        )
+            tile_response.raise_for_status()
+
+            return Response(
+                tile_response.content,
+                status=200,
+                content_type="image/png"
+            )
+
+        return jsonify({
+            "status": "error",
+            "message": "TomTom tile request failed.",
+            "http_status": last_status
+        }), 502
     except requests.RequestException as error:
         status_code = error.response.status_code if error.response is not None else None
         return jsonify({

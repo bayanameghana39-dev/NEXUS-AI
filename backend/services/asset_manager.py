@@ -12,6 +12,20 @@ DEFAULT_HF_REPO_ID = "nexusai-meghana/nexus-ai-assets"
 ASSETS_DIR = Path(os.getenv("DEPLOYMENT_ASSETS_DIR", str(BASE_DIR / "deployment_assets")))
 
 _download_lock = threading.Lock()
+_ml_process_lock = threading.Lock()
+
+
+def get_ml_process_lock():
+    """Return process-wide lock to prevent concurrent heavy ML subprocesses from exceeding 512 MB RAM."""
+    return _ml_process_lock
+
+
+def _clean_env(name, default=""):
+    """Read an environment variable and strip accidental whitespace or wrapping quotes."""
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.strip(" \t\r\n\"'")
 
 ASSET_SPECS = {
     "lstm_model": {
@@ -130,21 +144,25 @@ def ensure_asset(asset_key, download=True):
         if cached is not None:
             return cached
 
-        token = os.getenv("HF_TOKEN")
+        token = _clean_env("HF_TOKEN")
         if not token:
             raise RuntimeError(
                 f"Required asset '{asset_key}' is not available locally and HF_TOKEN is not set."
             )
 
-        repo_id = os.getenv("HF_REPO_ID", DEFAULT_HF_REPO_ID)
-        repo_type = os.getenv("HF_REPO_TYPE", "model")
+        repo_id = _clean_env("HF_REPO_ID", DEFAULT_HF_REPO_ID)
+        repo_type = _clean_env("HF_REPO_TYPE", "model")
         ASSETS_DIR.mkdir(parents=True, exist_ok=True)
 
-        try:
-            import huggingface_hub  # noqa: F401
-            downloader = _download_with_hf_hub
-        except ImportError:
+        # Prefer lightweight streaming requests for the large dataset to avoid extra cache/RAM overhead.
+        if asset_key == "dataset":
             downloader = _download_with_requests
+        else:
+            try:
+                import huggingface_hub  # noqa: F401
+                downloader = _download_with_hf_hub
+            except ImportError:
+                downloader = _download_with_requests
 
         for candidate in hf_candidates:
             try:
@@ -176,7 +194,7 @@ def get_model_status():
     statuses = {}
     for label, key in model_keys.items():
         try:
-            path = ensure_asset(key, download=bool(os.getenv("HF_TOKEN")))
+            path = ensure_asset(key, download=bool(_clean_env("HF_TOKEN")))
             statuses[label] = "Available" if path and path.is_file() else "Missing"
         except Exception as exc:
             logger.warning("Model status check failed for %s: %s", label, exc)

@@ -1087,7 +1087,15 @@ async function parseJsonSafe(response) {
     try {
         return JSON.parse(text);
     } catch {
-        throw new Error(text || `Server returned HTTP ${response.status}`);
+        const looksLikeHtml = /^\s*</.test(text);
+        if (looksLikeHtml || !text) {
+            throw new Error(
+                response.ok
+                    ? `Unexpected response format from server (HTTP ${response.status}).`
+                    : `Server temporarily unavailable (HTTP ${response.status}). Please retry in a few seconds.`
+            );
+        }
+        throw new Error(text);
     }
 }
 
